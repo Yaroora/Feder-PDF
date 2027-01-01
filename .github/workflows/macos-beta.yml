@@ -1,0 +1,135 @@
+name: macOS beta build and native tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-beta]
+    tags: ['macos-beta-*']
+    paths:
+      - 'macos/**'
+      - 'site.zip'
+      - '.github/workflows/macos-beta.yml'
+permissions:
+  contents: read
+concurrency:
+  group: macos-beta-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native app (free ad-hoc signing)
+        run: bash macos/build.sh build '${{ matrix.arch }}'
+      - name: Native app entry-point tests
+        env:
+          FEDER_APP: ${{ github.workspace }}/macos/dist/${{ matrix.arch }}/Feder PDF.app/Contents/MacOS/FederPDF
+          FEDER_QA: ${{ runner.temp }}/feder-qa
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          subprocess.run([os.environ['FEDER_APP'], '--self-test', os.environ['FEDER_QA']], check=True, timeout=240)
+          PY
+      - name: Require actual native evidence
+        env:
+          FEDER_QA: ${{ runner.temp }}/feder-qa
+          EXPECT_ARCH: ${{ matrix.arch }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path(os.environ['FEDER_QA'])
+          report = json.loads((p / 'report.json').read_text())
+          assert type(report.get('passed')) is int and report['passed'] > 0, report
+          assert type(report.get('failed')) is int and report['failed'] == 0, report
+          checks = report.get('checks')
+          assert isinstance(checks, list) and checks and all(c.get('passed') is True for c in checks), report
+          assert len(checks) == report['passed'], report
+          assert report.get('architecture') == os.environ['EXPECT_ARCH'], report
+          for name in ('viewer.png', 'reopen.png'):
+              image = p / name
+              assert image.stat().st_size > 1000 and image.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n', name
+          print(json.dumps(report, indent=2))
+          PY
+      - name: Package verified beta
+        run: bash macos/build.sh package '${{ matrix.arch }}'
+      - name: Upload app disk image and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feder-macOS-beta-${{ matrix.arch }}
+          path: |
+            macos/dist/${{ matrix.arch }}/*.dmg
+            macos/dist/${{ matrix.arch }}/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Upload native test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feder-macOS-tests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/feder-qa/
+          if-no-files-found: warn
+
+  draft-prerelease:
+    needs: native
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'macos-beta-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified Apple Silicon package
+        uses: actions/download-artifact@v4
+        with:
+          name: Feder-macOS-beta-arm64
+          path: release/arm64
+      - name: Download verified Intel package
+        uses: actions/download-artifact@v4
+        with:
+          name: Feder-macOS-beta-x86_64
+          path: release/x86_64
+      - name: Reverify both exact checksums
+        run: |
+          python3 - <<'PY'
+          import hashlib, re
+          from pathlib import Path
+          root = Path('release')
+          sums = []
+          for arch in ('arm64', 'x86_64'):
+              directory = root / arch
+              images = list(directory.glob('*.dmg'))
+              assert len(images) == 1, images
+              image = images[0]
+              assert image.stat().st_size > 0 and image.name.endswith('_' + arch + '.dmg'), image
+              match = re.fullmatch(r'([0-9a-f]{64})  ([^/\\\r\n]+)\n?', (directory / 'SHA256SUMS.txt').read_text())
+              assert match and match.group(2) == image.name
+              with image.open('rb') as f:
+                  actual = hashlib.file_digest(f, 'sha256').hexdigest()
+              assert actual == match.group(1), image
+              sums.append(f'{actual}  {image.name}\n')
+          (root / 'SHA256SUMS.txt').write_text(''.join(sums))
+          print('Both Mac packages verified.')
+          PY
+      - name: Create draft prerelease (never publish or mark latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > release/NOTES.md <<'EOF'
+          ## Feder PDF for macOS — experimental beta
+          - Requires macOS 15 or later. Use `arm64` for Apple Silicon, or `x86_64` for Intel.
+          - Both packages passed the automated native tests; this includes PDF opening, editing, saving and reopening with a synthetic document.
+          - The beta is free and ad-hoc signed, not notarized by Apple. macOS may block the first launch. Verify the official source and SHA-256 before opening. See [Apple's security guidance](https://support.apple.com/102445). Managed Macs may prohibit these apps.
+          - Mac updates are manual during the beta. This prerelease does not change the stable Windows release or its updater.
+          - Physical trackpad, keyboard, printing, accessibility and first-launch Gatekeeper behavior still need manual testing on actual Mac hardware. Use copies of important PDFs.
+          EOF
+          gh release create "$TAG" release/arm64/*.dmg release/x86_64/*.dmg release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false \
+            --title 'Feder PDF for macOS — beta' --notes-file release/NOTES.md

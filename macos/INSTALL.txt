@@ -1,0 +1,17 @@
+Feder PDF for macOS — beta
+
+Drag Feder PDF to Applications, then open it from Applications.
+Requires macOS 15 or later. Use arm64 for Apple Silicon (M-series),
+or x86_64 for an Intel Mac. Check Apple menu > About This Mac.
+
+This free beta is ad-hoc signed, not notarized by Apple. macOS may
+block its first launch because the developer is not identified.
+Verify that this file came from the official Yaroora/Feder-PDF GitHub
+repository and matches the provided SHA-256 checksum before trusting it.
+Apple explains the per-app approval in System Settings > Privacy & Security:
+https://support.apple.com/102445
+Do not disable system security globally. Managed school/work Macs may
+prohibit unnotarized apps; respect your administrator's policies.
+
+Use copies of important documents while testing this beta. The stable
+Windows application is a separate release and is not changed by this beta.
