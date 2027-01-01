@@ -249,3 +249,19 @@ dialog::backdrop,dialog#settings::backdrop,#printDesk::backdrop,dialog.fmodal::b
  #fed #prefs:hover {background:var(--f-hover)}
  #fed #write {position:sticky;right:0;z-index:4;box-shadow:8px 0 0 var(--f-top)}
 }
+/* Vendor dialogs use the same Feder controls as our settings and print preview. */
+@media screen {
+ dialog:not(.fmodal):not(#printDesk):not(#settings) .primaryButton {
+  background:var(--f-accent);color:var(--f-on);border:1px solid transparent;border-radius:var(--f-radius);font-family:var(--f-font);
+ }
+ dialog:not(.fmodal):not(#printDesk):not(#settings) .primaryButton:hover:enabled {background:var(--f-accent-over);color:var(--f-on)}
+ dialog:not(.fmodal):not(#printDesk):not(#settings) .secondaryButton {
+  background:var(--f-raised);color:var(--f-text);border:1px solid var(--f-line-strong);border-radius:var(--f-radius);font-family:var(--f-font);
+ }
+ dialog:not(.fmodal):not(#printDesk):not(#settings) .secondaryButton:hover:enabled {background:var(--f-hover);color:var(--f-text)}
+ dialog:not(.fmodal):not(#printDesk):not(#settings) :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),textarea,select) {
+  background:var(--f-field);color:var(--f-text);border:1px solid var(--f-line-strong);border-radius:var(--f-radius);font-family:var(--f-font);
+ }
+ dialog:not(.fmodal):not(#printDesk):not(#settings) :is(input[type=checkbox],input[type=radio],input[type=range],progress) {accent-color:var(--f-accent)}
+ dialog:not(.fmodal):not(#printDesk):not(#settings) :is(.primaryButton,.secondaryButton):disabled {opacity:.55}
+}

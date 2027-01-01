@@ -94,7 +94,7 @@ internal sealed class FederUpdateDialog : Form {
             if(hasSecond)secondary.SetBounds(primary.Left-gap-bw2,y,bw2,bh);
             y=primary.Bottom;
         }
-        ClientSize=new Size(width,y+margin);
+        FederPrompt.RoundControl(primary,Dip(7));if(hasSecond)FederPrompt.RoundControl(secondary,Dip(7));FederPrompt.RoundControl(dismiss,Dip(7));ClientSize=new Size(width,y+margin);
         Invalidate();
     }
     internal void SetStage(string title,string description,string status="",double? actual=null){

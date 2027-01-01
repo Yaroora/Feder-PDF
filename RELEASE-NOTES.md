@@ -1,8 +1,8 @@
-## Feder PDF 5.10.6
+## Feder PDF 5.10.7
 
-- Added interface languages: German, English, French, Italian and Spanish.
-- Redesigned update dialogs to match the Feder theme, with smooth, measured download progress.
-- Background update checks remain silent; skip a version until the next release.
-- Obsolete program backups and completed installers are cleaned up after a successful restart. PDF document history is retained.
+- Unified in-app confirmations, warnings and error dialogs with the Feder theme.
+- Language restart, tab closing, version restoration, link opening and file replacement now use custom dialogs.
+- Updated installer and uninstall prompts to match the app.
+- Native Windows file and print pickers retain their system integration.
 
 Update from Feder's built-in updater.

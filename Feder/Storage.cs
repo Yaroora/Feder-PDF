@@ -153,7 +153,7 @@ partial class FederWindow {
         try{TrimVersions();}catch{}
     }
     internal static void RemoveApp(){
-        if(MessageBox.Show(FederLocale.T("Feder deinstallieren? Lokale PDF-Versionen bleiben erhalten."),"Feder",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+        if(!FederPrompt.Ask(null,FederLocale.T("Feder deinstallieren?"),FederLocale.T("Feder deinstallieren? Lokale PDF-Versionen bleiben erhalten."),FederLocale.T("Deinstallieren"),FederLocale.T("Abbrechen")))return;
         var reg=Registry.CurrentUser;
         foreach(var k in new[]{@"Software\Classes\FederPDF.Document",@"Software\FederPDF\Capabilities",@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FederPDF"})reg.DeleteSubKeyTree(k,false);
         using(var key=reg.OpenSubKey(@"Software\RegisteredApplications",true))key?.DeleteValue("Feder PDF",false);

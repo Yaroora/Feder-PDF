@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.6'
+const FEDER_VERSION='5.10.7'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -394,7 +394,7 @@ function historyPanel(list){
   b.title='Diese Version wiederherstellen'
   b.onclick=()=>{
    if(busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');return}
-   if(confirm(stamp+' wiederherstellen? Der aktuelle Stand bleibt im Verlauf.')){hide();document.body.inert=true;send('restore:'+item.id)}
+   if(confirm(tr('Diese Version wiederherstellen?')+'\n'+stamp+'\n'+tr('Der aktuelle Stand bleibt im Verlauf.'))){hide();document.body.inert=true;send('restore:'+item.id)}
   }
   panel.append(b)
  }
