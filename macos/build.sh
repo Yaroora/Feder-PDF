@@ -67,5 +67,5 @@ xcrun swiftc -swift-version 5 -O -target "$ARCH-apple-macos15.0" -sdk "$SDK" \
 # It is NOT Developer ID signing or Apple notarization.
 /usr/bin/codesign --force --sign - --timestamp=none "$APP"
 /usr/bin/codesign --verify --strict --verbose=2 "$APP"
-/usr/bin/lipo -verify_arch "$ARCH" "$EXE"
+[[ "$(/usr/bin/lipo -archs "$EXE")" == "$ARCH" ]] || { echo "Unexpected executable architecture" >&2; exit 1; }
 echo "Built: $APP"
