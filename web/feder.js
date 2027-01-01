@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.7'
+const FEDER_VERSION='5.10.8'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -22,6 +22,9 @@ window.addEventListener('keydown',e=>{
  if(cmd){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessage('tab:'+cmd)}
 },true)
 import icons from './icons.js'
+import './feder-modal-ui.js'
+import './feder-update-ui.js'
+for(const href of ['./feder-modal-ui.css','./feder-update-ui.css']){const css=document.createElement('link');css.rel='stylesheet';css.href=href;document.head.append(css)}
 import {t as tr,locale as federLocale,init as initFederLocale} from './feder-i18n.js'
 const $=id=>document.getElementById(id), app=window.PDFViewerApplication
 const bar=document.createElement('header')
@@ -364,6 +367,7 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   break
  }
  case 'error':loading(false);document.body.inert=false;fail(m.message);break
+ case 'restore-approved':if(busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');break}document.body.inert=true;send('restore:'+m.id);break
  case 'restore-error':document.body.inert=false;tell(m.message);break
  case 'history':historyPanel(m.list);break
  case 'notice':tell(m.text);break
@@ -394,7 +398,7 @@ function historyPanel(list){
   b.title='Diese Version wiederherstellen'
   b.onclick=()=>{
    if(busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');return}
-   if(confirm(tr('Diese Version wiederherstellen?')+'\n'+stamp+'\n'+tr('Der aktuelle Stand bleibt im Verlauf.'))){hide();document.body.inert=true;send('restore:'+item.id)}
+   hide();send('restorePrompt:'+item.id)
   }
   panel.append(b)
  }
@@ -1249,7 +1253,7 @@ async function historyStep(redo){
 }
 $('undo').onclick=()=>historyStep(false);$('redo').onclick=()=>historyStep(true)
 window.addEventListener('keydown',e=>{
- if(!e.ctrlKey||e.target.closest?.('input,textarea,[contenteditable=true]'))return
+ if(!e.ctrlKey||document.querySelector('dialog[open]')||e.target.closest?.('input,textarea,[contenteditable=true]'))return
  if(['z','y'].includes(e.key.toLowerCase())&&(cutUndo||cutRedo)){
   e.stopImmediatePropagation();e.preventDefault();historyStep(e.key.toLowerCase()==='y'||e.shiftKey)
  }
@@ -1262,7 +1266,7 @@ const modal=id=>{const d=document.createElement('dialog');d.id=id;d.className='f
 window.addEventListener('keydown',e=>{
  if(e.key!=='Escape'||e.isComposing)return
  const dlg=[...document.querySelectorAll('dialog[open]')].at(-1)
- if(!dlg?.matches('.fmodal,#printDesk'))return
+ if(!dlg?.matches('.fmodal,#printDesk')||dlg.id==='federModal')return
  e.preventDefault();e.stopImmediatePropagation();dlg.close()
 },true)
 const settings=modal('settings')

@@ -80,88 +80,238 @@ internal static class FederUpdates {
 }
 partial class Desk {
     bool updateBusy;string? offeredTag;string? pendingUpdate;
+    bool manualUpdateCheck, restartRequested, verifyingRestart;
+    FederUpdates.Offer? updateOffer;
+    string? updateInstaller;
+    CancellationTokenSource? updateCancel;
+    TaskCompletionSource<bool>? updateOperationDone;
+    // One app-wide state is mirrored into every ready viewer. The transaction id
+    // is never reused, and stale renderer actions cannot start an installation.
+    sealed record UpdateUi(string id,string kind,bool open,string title="",string description="",
+        string version="",string skipLabel="",bool skip=false,string primary="",string secondary="",
+        string cancel="",string hideLabel="",int? percent=null,string bytesText="",string indicator="");
+    UpdateUi updateUi=new("", "idle", false);
+    internal bool UpdateWorkInProgress=>updateBusy&&updateUi.kind!="ready";
+    static string U(string text)=>FederLocale.T(text);
+    static string NewUpdateId()=>Guid.NewGuid().ToString("N");
+    string UpdateVersion()=>updateOffer==null?"":string.Format(U("Version {0}"),updateOffer.Version.ToString(3));
+    static string DownloadSize(long written,long total)=>string.Format(U("{0} von {1} MB"),
+        (written>=total?Math.Ceiling(total/1048576d):Math.Floor(written/1048576d)).ToString("0"),Math.Ceiling(total/1048576d).ToString("0"));
+    void SetUpdateUi(UpdateUi next){
+        updateUi=next;
+        if(IsDisposed||exiting)return;
+        foreach(var t in tabs.ToArray())PublishUpdateUi(t);
+    }
+    internal void PublishUpdateUi(FederWindow t){
+        if(IsDisposed||exiting||!tabs.Contains(t)||!t.Started)return;
+        try{t.PostUpdateUi(updateUi);}catch(ObjectDisposedException){}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+    }
+    void UpdateIdle(){
+        updateBusy=false;updateOffer=null;updateInstaller=null;
+        SetUpdateUi(new(NewUpdateId(),"idle",false));
+    }
+    void UpdateMessage(string kind,string title,string description,bool open){
+        updateBusy=false;updateOffer=null;updateInstaller=null;
+        SetUpdateUi(new(updateUi.id,kind,open,title,description,primary:U("OK"),
+            hideLabel:U("Schliessen"),indicator:U("Update anzeigen")));
+    }
+    void UpdateChecking(bool open){
+        SetUpdateUi(new(updateUi.id,"checking",open,U("Nach Updates suchen"),U("Feder sucht nach einer neuen Version."),
+            cancel:U("Abbrechen"),hideLabel:U("Ausblenden"),indicator:U("Suche nach Updates")));
+    }
+    void UpdateReady(bool open){
+        SetUpdateUi(new(updateUi.id,"ready",open,U("Update bereit"),U("Feder speichert deine offenen PDFs vor dem Neustart."),
+            UpdateVersion(),primary:U("Jetzt neu starten"),secondary:U("Später"),hideLabel:U("Ausblenden"),indicator:U("Update bereit")));
+        updateBusy=true; // Keep the verified installer until the user restarts.
+    }
     internal async Task StartUpdateChecks(){
-        try{await Task.Delay(3500,stop.Token);while(!stop.IsCancellationRequested){await CheckUpdates(false);await Task.Delay(TimeSpan.FromHours(4),stop.Token);}}catch(OperationCanceledException){}
+        try{await Task.Delay(3500,stop.Token);while(!stop.IsCancellationRequested){
+            await CheckUpdates(false);await Task.Delay(TimeSpan.FromHours(4),stop.Token);
+        }}catch(OperationCanceledException){}
     }
     internal async Task CheckUpdates(bool manual){
-        if(updateBusy||checking||exiting||IsDisposed)return;updateBusy=true;
+        if(checking||exiting||IsDisposed)return;
+        if(updateUi.kind is "offer" or "downloading" or "verifying" or "ready" or "checking"){
+            if(manual)SetUpdateUi(updateUi with{open=true});return;
+        }
+        if(updateBusy){
+            // Promote a silent request instead of launching a duplicate request.
+            if(manual&&!manualUpdateCheck){manualUpdateCheck=true;UpdateChecking(true);}return;
+        }
+        if(!manual&&updateUi.kind!="idle"&&updateUi.open)return;
+        updateBusy=true;manualUpdateCheck=manual;
+        SetUpdateUi(new(NewUpdateId(),"idle",false));
+        if(manual)UpdateChecking(true);
+        using var cancelled=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        updateCancel=cancelled;
+        var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);updateOperationDone=done;
         try{
-            FederUpdates.Offer? offer=null;
-            if(manual){
-                using var check=new FederUpdateDialog(this,FederLocale.T("Nach Updates suchen"),FederLocale.T("Feder sucht auf GitHub nach einer neuen Version."),FederLocale.T("Abbrechen"),progress:true);
-                using var checkCancel=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                Exception? checkError=null;
-                check.CancelRequested+=()=>checkCancel.Cancel();
-                check.Shown+=async (_,_)=>{
-                    try{offer=await FederUpdates.Check(checkCancel.Token);}
-                    catch(Exception ex){checkError=ex;}
-                    finally{check.Complete();}
-                };
-                check.ShowDialog(this);
-                if(checkCancel.IsCancellationRequested)return;
-                if(checkError is not null)throw checkError;
-            }else offer=await FederUpdates.Check(stop.Token);
-            if(IsDisposed||exiting||stop.IsCancellationRequested)return;
+            var offer=await FederUpdates.Check(cancelled.Token);
+            cancelled.Token.ThrowIfCancellationRequested();if(IsDisposed||exiting)return;
+            bool visible=manualUpdateCheck&&updateUi.open;
             if(offer==null){
-                if(manual)FederUpdateDialog.Notice(this,FederLocale.T("Feder ist aktuell"),FederLocale.T("Es ist kein neueres, geprüftes Release verfügbar."));
+                if(manualUpdateCheck)UpdateMessage("notice",U("Feder ist aktuell"),U("Es ist kein neueres, geprüftes Release verfügbar."),visible);
+                else UpdateIdle();
                 return;
             }
-            if(UpdateNotificationPreference.Suppress(folder,offer.Tag,manual,offeredTag))return;offeredTag=offer.Tag;
-            if(!string.Equals(Application.ExecutablePath,PdfDocumentIcon.InstalledApp,StringComparison.OrdinalIgnoreCase)){
-                if(manual)FederUpdateDialog.Notice(this,FederLocale.T("Neues Update verfügbar"),FederLocale.T("Ein Update ist verfügbar. Verwende den Installer aus dem offiziellen GitHub-Release."));
+            if(UpdateNotificationPreference.Suppress(folder,offer.Tag,manualUpdateCheck,offeredTag)){UpdateIdle();return;}
+            offeredTag=offer.Tag;
+#if TEST
+            bool installed=false;
+#else
+            bool installed=string.Equals(Application.ExecutablePath,PdfDocumentIcon.InstalledApp,StringComparison.OrdinalIgnoreCase);
+#endif
+            if(!installed){
+                if(manualUpdateCheck)UpdateMessage("notice",U("Update verfügbar"),U("Ein Update ist verfügbar. Verwende den Installer aus dem offiziellen GitHub-Release."),visible);
+                else UpdateIdle();
                 return;
             }
-            string version=string.Format(FederLocale.T("Version {0}"),offer.Version.ToString(3));
-            using(var dlg=new FederUpdateDialog(this,FederLocale.T("Neues Update verfügbar"),
-                version+"\n\n"+FederLocale.T("Feder lädt den Installer von GitHub, prüft die SHA-256-Prüfsumme und speichert deine offenen PDFs. Anschliessend wird Feder neu gestartet."),
-                FederLocale.T("Jetzt aktualisieren"),FederLocale.T("Später"),skipOption:true,skipInitially:UpdateNotificationPreference.IsSkipped(folder,offer.Tag))){
-                if(dlg.ShowDialog(this)!=DialogResult.OK){
-                    if(!UpdateNotificationPreference.Set(folder,offer.Tag,dlg.SkipUpdate))FederUpdateDialog.Notice(this,FederLocale.T("Update-Einstellung konnte nicht gespeichert werden."),FederLocale.T("Die Einstellung kann beim nächsten Start unverändert sein."));
-                    return;
-                }
-            }
-            using var progressDlg=new FederUpdateDialog(this,FederLocale.T("Update wird geladen"),FederLocale.T("Der Installer wird von GitHub heruntergeladen."),FederLocale.T("Abbrechen"),progress:true);
-            using var cancelled=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-            progressDlg.CancelRequested+=()=>cancelled.Cancel();
-            string? downloaded=null;Exception? failure=null;
-            progressDlg.Shown+=async (_,_)=>{
-                try{
-                    var progress=new Progress<FederUpdates.Transfer>(p=>{
-                        if(p.Verifying){
-                            progressDlg.SetStage(FederLocale.T("SHA-256 wird geprüft"),FederLocale.T("Feder überprüft die heruntergeladene Datei."));
-                        }else{
-                            double percent=Math.Clamp(p.Written*100d/p.Total,0,100);
-                            string state=string.Format(FederLocale.T("{0}% · {1} / {2} MB"),(int)percent,(p.Written/(1024d*1024)).ToString("0.0"),(p.Total/(1024d*1024)).ToString("0.0"));
-                            progressDlg.SetStage(FederLocale.T("Update wird geladen"),FederLocale.T("Der Installer wird von GitHub heruntergeladen."),state,percent);
-                        }
-                    });
-                    progressDlg.SetStage(FederLocale.T("Update wird geladen"),FederLocale.T("Der Installer wird von GitHub heruntergeladen."),string.Format(FederLocale.T("{0}% · {1} / {2} MB"),0,"0.0",(offer.Bytes/(1024d*1024)).ToString("0.0")),0);
-                    var file=await FederUpdates.DownloadDetailed(offer,folder,progress,cancelled.Token);
-                    progressDlg.SetStage(FederLocale.T("SHA-256 wird geprüft"),FederLocale.T("Feder überprüft die heruntergeladene Datei."));
-                    if(!await FederUpdates.Verify(file,offer,cancelled.Token))throw new IOException(FederLocale.T("Die Prüfsumme stimmt nicht."));
-                    cancelled.Token.ThrowIfCancellationRequested();
-                    progressDlg.SetStage(FederLocale.T("Installation wird vorbereitet"),FederLocale.T("Feder speichert deine geöffneten PDFs und startet den Installer."));
-                    downloaded=file;
-                }catch(Exception ex){failure=ex;}
-                finally{progressDlg.Complete();}
-            };
-            progressDlg.ShowDialog(this);
-            if(cancelled.IsCancellationRequested)return;
-            if(downloaded==null){
-                if(failure!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update konnte nicht geladen werden."),failure.Message);
-                return;
-            }
-            if(IsDisposed||exiting)return;
-            pendingUpdate=downloaded;Close();
+            updateOffer=offer;updateBusy=false;
+            SetUpdateUi(new(updateUi.id,"offer",!manualUpdateCheck||visible,U("Update verfügbar"),
+                U("Du kannst während des Downloads weiterarbeiten."),UpdateVersion(),U("Dieses Update überspringen"),
+                UpdateNotificationPreference.IsSkipped(folder,offer.Tag),U("Herunterladen"),U("Später"),
+                hideLabel:U("Schliessen"),indicator:U("Update anzeigen")));
         }catch(OperationCanceledException ex){
-            if(manual&&!IsDisposed&&!exiting&&!stop.IsCancellationRequested)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);
+            if(!IsDisposed&&!exiting&&!stop.IsCancellationRequested&&manualUpdateCheck&&!cancelled.IsCancellationRequested)
+                UpdateMessage("error",U("Update-Prüfung nicht erfolgreich."),ex.Message,updateUi.open);
+            else if(!IsDisposed&&!exiting)UpdateIdle();
         }catch(Exception ex){
-            if(manual&&!IsDisposed&&!exiting)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);
-        }finally{updateBusy=false;}
+            if(!IsDisposed&&!exiting&&manualUpdateCheck&&!cancelled.IsCancellationRequested)
+                UpdateMessage("error",U("Update-Prüfung nicht erfolgreich."),ex.Message,updateUi.open);
+            else if(!IsDisposed&&!exiting)UpdateIdle();
+        }finally{if(ReferenceEquals(updateCancel,cancelled))updateCancel=null;done.TrySetResult(true);if(ReferenceEquals(updateOperationDone,done))updateOperationDone=null;manualUpdateCheck=false;}
+    }
+    internal void ReceiveUpdateUi(FederWindow source,string json){
+        if(IsDisposed||exiting||source!=active||!tabs.Contains(source)||json.Length>512)return;
+        try{
+            using var d=JsonDocument.Parse(json);
+            var root=d.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object||!root.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||id.GetString()!=updateUi.id||
+                !root.TryGetProperty("action",out var a)||a.ValueKind!=JsonValueKind.String)return;
+            string? action=a.GetString();
+            bool skipped=root.TryGetProperty("skip",out var s)&&s.ValueKind==JsonValueKind.True;
+            string kind=updateUi.kind;
+            if(action=="show"&&kind!="idle"){SetUpdateUi(updateUi with{open=true});return;}
+            if(!updateUi.open)return; // Only the displayed panel may invoke its action.
+            switch(action){
+                case "later" when kind=="offer":
+                case "hide" when kind=="offer":
+                    if(updateOffer!=null&&!UpdateNotificationPreference.Set(folder,updateOffer.Tag,skipped)){
+                        UpdateMessage("error",U("Update-Einstellung konnte nicht gespeichert werden."),U("Die Einstellung kann beim nächsten Start unverändert sein."),true);
+                    }else UpdateIdle();
+                    break;
+                case "accept" when kind=="offer"&&updateOffer!=null&&!updateBusy&&!checking:
+                    _=DownloadUpdate(updateOffer);break;
+                case "later" when kind=="ready":
+                case "hide" when kind is "ready" or "checking" or "downloading" or "verifying":
+                    if(verifyingRestart)restartRequested=false;
+                    SetUpdateUi(updateUi with{open=false});break;
+                case "cancel" when kind is "checking" or "downloading" or "verifying":
+                    if(updateCancel!=null&&updateUi.cancel.Length>0){
+                        restartRequested=false;
+                        SetUpdateUi(updateUi with{cancel="",description=U("Abbruch läuft")});
+                        updateCancel.Cancel();
+                    }
+                    break;
+                case "restart" when kind=="ready"&&updateInstaller!=null&&updateOffer!=null&&!checking:
+                    _=RestartUpdate();break;
+                case "dismiss" when kind is "error" or "notice":
+                case "hide" when kind is "error" or "notice":
+                    UpdateIdle();break;
+            }
+        }catch(JsonException){}
+    }
+    async Task DownloadUpdate(FederUpdates.Offer offer){
+        updateBusy=true;
+        string id=updateUi.id;
+        updateInstaller=null;
+        using var cancelled=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        updateCancel=cancelled;
+        var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);updateOperationDone=done;
+        string? downloaded=null;
+        try{
+            SetUpdateUi(new(id,"downloading",updateUi.open,U("Update wird heruntergeladen"),U("Du kannst während des Downloads weiterarbeiten."),
+                UpdateVersion(),cancel:U("Abbrechen"),hideLabel:U("Ausblenden"),percent:0,bytesText:DownloadSize(0,offer.Bytes),indicator:U("Update wird heruntergeladen")));
+            var progress=new Progress<FederUpdates.Transfer>(p=>{
+                if(IsDisposed||exiting||cancelled.IsCancellationRequested||updateUi.id!=id||updateUi.kind is not ("downloading" or "verifying"))return;
+                if(p.Verifying){
+                    SetUpdateUi(new(id,"verifying",updateUi.open,U("Update wird geprüft"),U("Die heruntergeladene Datei wird geprüft."),
+                        UpdateVersion(),cancel:U("Abbrechen"),hideLabel:U("Ausblenden"),indicator:U("Update wird geprüft")));
+                }else if(updateUi.kind=="downloading"){
+                    int percent=(int)Math.Clamp(p.Written*100d/p.Total,0,100);
+                    SetUpdateUi(updateUi with{percent=Math.Max(updateUi.percent??0,percent),bytesText=DownloadSize(p.Written,p.Total)});
+                }
+            });
+            downloaded=await FederUpdates.DownloadDetailed(offer,folder,progress,cancelled.Token);
+            cancelled.Token.ThrowIfCancellationRequested();
+            if(!await FederUpdates.Verify(downloaded,offer,cancelled.Token))throw new IOException(U("Die Prüfsumme stimmt nicht."));
+            cancelled.Token.ThrowIfCancellationRequested();
+            if(IsDisposed||exiting)return;
+            updateInstaller=downloaded;UpdateReady(updateUi.open);
+        }catch(OperationCanceledException){
+            if(downloaded!=null)try{File.Delete(downloaded);}catch{}
+            if(!IsDisposed&&!exiting){
+                if(cancelled.IsCancellationRequested)UpdateIdle();
+                else UpdateMessage("error",U("Update konnte nicht geladen werden."),U("Zeitlimit beim Download erreicht."),updateUi.open);
+            }
+        }catch(Exception ex){
+            if(downloaded!=null)try{File.Delete(downloaded);}catch{}
+            if(!IsDisposed&&!exiting)UpdateMessage("error",U("Update konnte nicht geladen werden."),ex.Message,updateUi.open);
+        }finally{if(ReferenceEquals(updateCancel,cancelled))updateCancel=null;done.TrySetResult(true);if(ReferenceEquals(updateOperationDone,done))updateOperationDone=null;}
+    }
+    async Task RestartUpdate(){
+        if(updateOffer==null||updateInstaller==null||checking||IsDisposed||exiting)return;
+        var offer=updateOffer;var location=updateInstaller;
+        verifyingRestart=true;restartRequested=true;
+        using var cancelled=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        updateCancel=cancelled;
+        var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);updateOperationDone=done;
+        try{
+            SetUpdateUi(new(updateUi.id,"verifying",true,U("Update wird geprüft"),U("Letzte Prüfung vor dem Neustart."),
+                UpdateVersion(),cancel:U("Abbrechen"),hideLabel:U("Ausblenden"),indicator:U("Update wird geprüft")));
+            if(!await FederUpdates.Verify(location,offer,cancelled.Token))throw new IOException(U("Die Prüfsumme stimmt nicht."));
+            cancelled.Token.ThrowIfCancellationRequested();
+            if(IsDisposed||exiting)return;
+            if(!restartRequested||checking){UpdateReady(updateUi.open);return;}
+            pendingUpdate=location;
+            // Explicit user acceptance only. FormClosing saves all PDFs and the
+            // session before LaunchPendingUpdate; a save failure keeps this file.
+            UpdateReady(false);
+            Close();
+        }catch(OperationCanceledException){
+            if(!IsDisposed&&!exiting)UpdateReady(updateUi.open);
+        }catch(Exception ex){
+            if(!IsDisposed&&!exiting)UpdateMessage("error",U("Update-Prüfung nicht erfolgreich."),ex.Message,updateUi.open);
+        }finally{
+            verifyingRestart=false;restartRequested=false;
+            if(ReferenceEquals(updateCancel,cancelled))updateCancel=null;done.TrySetResult(true);if(ReferenceEquals(updateOperationDone,done))updateOperationDone=null;
+        }
+    }
+    internal async Task StopUpdateForExit(){
+        // This is called only after all PDFs and session metadata were safely
+        // saved. Do not cancel the explicit installation path.
+        if(pendingUpdate!=null)return;
+        var cancellation=updateCancel;var done=updateOperationDone?.Task;
+        try{cancellation?.Cancel();}catch(ObjectDisposedException){}
+        if(done!=null)try{await done.WaitAsync(TimeSpan.FromSeconds(5));}catch(TimeoutException){}
+    }
+    // Called by Desk.FormClosing finally when saving failed and the window
+    // remains open, BEFORE pendingUpdate is cleared.
+    internal void UpdateCloseFailed(){
+        if(pendingUpdate!=null&&updateOffer!=null&&updateInstaller==pendingUpdate)UpdateReady(true);
     }
     void LaunchPendingUpdate(){
         if(pendingUpdate==null)return;
+        if(updateOffer==null||!string.Equals(pendingUpdate,updateInstaller,StringComparison.OrdinalIgnoreCase))
+            throw new IOException(U("Die Prüfsumme stimmt nicht."));
+        // Recheck at the actual launch boundary, after potentially lengthy PDF
+        // saves. The read-only handle prevents writes/deletes until Process.Start.
+        using var installer=new FileStream(pendingUpdate,FileMode.Open,FileAccess.Read,FileShare.Read,131072);
+        if(installer.Length!=updateOffer.Bytes||!Convert.ToHexString(SHA256.HashData(installer)).Equals(updateOffer.Sha256,StringComparison.OrdinalIgnoreCase)){
+            updateInstaller=null;updateOffer=null;UpdateMessage("error",U("Update-Prüfung nicht erfolgreich."),U("Die Prüfsumme stimmt nicht."),true);
+            throw new IOException(U("Die Prüfsumme stimmt nicht."));
+        }
         var info=new ProcessStartInfo(pendingUpdate){UseShellExecute=true};info.ArgumentList.Add("--apply-update");info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        if(Process.Start(info)==null)throw new IOException(FederLocale.T("Der Installer konnte nicht gestartet werden."));pendingUpdate=null;
+        if(Process.Start(info)==null)throw new IOException(U("Der Installer konnte nicht gestartet werden."));pendingUpdate=null;
     }
 }

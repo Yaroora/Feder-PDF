@@ -1,15 +1,15 @@
 using System.Diagnostics;
 partial class Desk {
     bool restartLanguage;
-    internal void RequestLanguage(string code){
+    internal async Task RequestLanguage(string code){
         if(!FederLocale.IsValid(code)||code==FederLocale.Choice)return;
-        if(updateBusy||checking||exiting){FederPrompt.Show(this,FederLocale.T("Bitte warte, bis das Update beendet ist."),"Feder PDF");return;}
-        if(!FederLocale.SaveChoice(code)){FederPrompt.Show(this,FederLocale.T("Sprache konnte nicht gespeichert werden."),"Feder PDF");return;}
+        if(UpdateWorkInProgress||checking||exiting){await NoticeAsync("Feder PDF",FederLocale.T("Bitte warte, bis das Update beendet ist."));return;}
+        if(!FederLocale.SaveChoice(code)){await NoticeAsync("Feder PDF",FederLocale.T("Sprache konnte nicht gespeichert werden."));return;}
 #if TEST
         Log("LANGUAGE choice saved "+code);if(!testLanguagePrompt)return;
 #endif
         if(code==FederLocale.Code)return;
-        if(FederPrompt.Ask(this,FederLocale.T("Sprache ändern"),FederLocale.T("Sprache gespeichert. Feder jetzt neu starten?")+"\n\n"+FederLocale.T("Feder speichert die offenen PDFs vor dem Neustart."),FederLocale.T("Jetzt neu starten"),FederLocale.T("Später"))){
+        if(await PromptAsync(FederLocale.T("Sprache ändern"),FederLocale.T("Die Sprache wird nach dem Neustart angewendet. Deine offenen PDFs werden gespeichert."),FederLocale.T("Jetzt neu starten"),DialogResult.Yes,FederLocale.T("Später"))==DialogResult.Yes){
 #if TEST
             Log("LANGUAGE restart requested");
 #else

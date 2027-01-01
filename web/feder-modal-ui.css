@@ -1,0 +1,128 @@
+/* The same layout vocabulary and theme tokens as Feder Settings. */
+dialog#federModal.feder-inline-modal {
+  width: 460px;
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 26px);
+  margin: auto;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  color-scheme: inherit;
+  color: var(--f-text);
+  background: var(--f-surface);
+  border: 1px solid var(--f-line);
+  border-radius: var(--f-panel-radius);
+  box-shadow: var(--f-shadow);
+  font: 14px var(--f-font);
+}
+dialog#federModal:not([open]) { display: none }
+dialog#federModal[open] { display: flex; flex-direction: column }
+dialog#federModal::backdrop { background: var(--f-overlay) }
+#federModal .feder-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding: 14px 16px 14px 19px;
+  border-bottom: 1px solid var(--f-line);
+}
+#federModal .feder-modal-head h2 {
+  min-width: 0;
+  margin: 0;
+  color: var(--f-text);
+  font: 600 18px/1.35 var(--f-font);
+  letter-spacing: -.15px;
+  overflow-wrap: anywhere;
+}
+#federModal .feder-modal-close {
+  display: inline-flex;
+  flex: 0 0 28px;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-width: 0;
+  height: 28px;
+  padding: 5px;
+  background: transparent;
+  color: var(--f-muted);
+  border: 0;
+  border-radius: var(--f-radius);
+}
+#federModal .feder-modal-close svg { width: 18px; height: 18px }
+#federModal .feder-modal-close:hover {
+  color: var(--f-text);
+  background: var(--f-hover);
+}
+#federModal .feder-modal-body {
+  min-height: 0;
+  padding: 18px 19px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--f-line-strong) transparent;
+}
+#federModal .feder-modal-description {
+  margin: 0;
+  color: var(--f-muted);
+  font: 14px/1.55 var(--f-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#federModal .feder-modal-input {
+  box-sizing: border-box;
+  margin: 12px 0 0;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--f-line-strong);
+  background: var(--f-field);
+  color: var(--f-text);
+  border-radius: var(--f-radius);
+  font: 14px var(--f-font);
+}
+#federModal .feder-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--f-top);
+  border-top: 1px solid var(--f-line);
+}
+#federModal .feder-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 0;
+}
+#federModal .feder-modal-actions button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--f-radius);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--f-raised);
+  color: var(--f-text);
+  font: 600 13px/1.3 var(--f-font);
+}
+#federModal .feder-modal-actions button:hover { background: var(--f-hover) }
+#federModal .feder-modal-actions button.solid {
+  background: var(--f-accent);
+  color: var(--f-on);
+}
+#federModal .feder-modal-actions button.solid:hover { background: var(--f-accent-over) }
+#federModal :is(button,input):focus-visible {
+  outline: 2px solid var(--f-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 375px) {
+  #federModal .feder-modal-head { padding: 12px 14px }
+  #federModal .feder-modal-body { padding: 14px }
+  #federModal .feder-modal-footer { padding: 9px 12px }
+}

@@ -1,8 +1,8 @@
-## Feder PDF 5.10.7
+## Feder PDF 5.10.8
 
-- Unified in-app confirmations, warnings and error dialogs with the Feder theme.
-- Language restart, tab closing, version restoration, link opening and file replacement now use custom dialogs.
-- Updated installer and uninstall prompts to match the app.
-- Native Windows file and print pickers retain their system integration.
+- Rebuilt update notifications and common prompts directly inside the Feder interface.
+- Keep editing while an update downloads. Hide the download panel and reopen it from its status indicator.
+- Separate download percentage and file size, with installation only after you choose to restart.
+- Refined the remaining native and viewer dialogs to match the Feder theme.
 
 Update from Feder's built-in updater.

@@ -103,7 +103,7 @@ internal sealed partial class Desk:Form {
                 using var reader=new StreamReader(pipe);
                 var line=await reader.ReadLineAsync(stop.Token);
                 var files=JsonSerializer.Deserialize<string[]>(line??"[]")??[];
-                while(checking&&!exiting)await Task.Delay(50,stop.Token);
+                while((checking||ModalOpen)&&!exiting)await Task.Delay(50,stop.Token);
                 if(exiting)return;
                 if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
                 Activate();BringToFront();
@@ -161,20 +161,20 @@ internal sealed partial class Desk:Form {
         };
         FormClosing+=async (_,e)=>{
             if(exiting)return;
-            e.Cancel=true;if(checking)return;
+            e.Cancel=true;if(ModalOpen){modal?.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));return;}if(checking)return;
             checking=true;Enabled=false;
             await Task.Yield();
             try{
                 foreach(var t in tabs.ToArray()){
                     if(!await t.CanClose(true)){
-                        SelectTab(t);
+                        Enabled=true;SelectTab(t);
                         FederPrompt.Show(this,"„"+Path.GetFileName(t.FilePath)+FederLocale.T("“ konnte nicht vollständig gespeichert werden. Feder bleibt geöffnet. Prüfe den Speicherort oder speichere eine Kopie."),FederLocale.T("Speichern fehlgeschlagen"));
                         return;
                     }
                 }
                 if(!Persist()){FederPrompt.Show(this,FederLocale.T("Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet."));return;}
-                if(pendingUpdate!=null)LaunchPendingUpdate();else LaunchLanguageRestart();exiting=true;stop.Cancel();Close();
-            }catch(Exception ex){if(pendingUpdate!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);else FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){pendingUpdate=null;restartLanguage=false;Enabled=true;}}
+                await StopUpdateForExit();if(pendingUpdate!=null)LaunchPendingUpdate();else LaunchLanguageRestart();exiting=true;stop.Cancel();Close();
+            }catch(Exception ex){if(pendingUpdate!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);else FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){UpdateCloseFailed();pendingUpdate=null;restartLanguage=false;Enabled=true;}}
         };
         FormClosed+=(_,_)=>{stop.Cancel();timer.Dispose();};
     }
@@ -197,7 +197,7 @@ internal sealed partial class Desk:Form {
         if(t.Parent==null)host.Controls.Add(t);return t;
     }
     void Drop(FederWindow t){
-        tabs.Remove(t);host.Controls.Remove(t);t.Dispose();
+        if(modal?.Tab==t){var old=modal;modal=null;strip.Enabled=true;old.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));}tabs.Remove(t);host.Controls.Remove(t);t.Dispose();
         if(t==active)active=null;
     }
     internal void RefreshTabs(){
@@ -206,6 +206,7 @@ internal sealed partial class Desk:Form {
         strip.Invalidate();
     }
     internal void SelectTab(FederWindow t,bool retainFold=false){
+        if(ModalOpen&&active!=t)return;
         if(!retainFold&&t.Group!=null)t.Group.Collapsed=false;
         if(!tabs.Contains(t))return;
         if(!checking&&active!=t&&spare!=null&&!t.Started&&t.FilePath!=null){
@@ -217,10 +218,10 @@ internal sealed partial class Desk:Form {
             var old=active;active=t;t.Visible=true;t.BringToFront();
             if(old!=null){old.DeactivateTool();old.Visible=false;}
         }
-        t.Wake();strip.Reveal();RefreshTabs();Schedule();
+        t.Wake();PublishUpdateUi(t);strip.Reveal();RefreshTabs();Schedule();
     }
     internal void Open(string path,FederWindow? source=null){
-        if(!IsPdf(path)){FederPrompt.Show(this,FederLocale.T("PDF nicht verfügbar.")+"\n"+path,"Feder PDF");return;}
+        if(!IsPdf(path)){_=NoticeAsync(FederLocale.T("PDF nicht verfügbar."),path);return;}
         path=Path.GetFullPath(path);
         var found=Find(path);
         var blank=source??active;
@@ -245,7 +246,7 @@ internal sealed partial class Desk:Form {
         var file=t.FilePath;var pos=t.Position;var g=t.Group;Drop(t);var fresh=Add(file,pos,index);fresh.Group=g;SelectTab(fresh);
     }
     internal async void CloseOne(FederWindow t){
-        if(checking||!tabs.Contains(t))return;
+        if(checking||ModalOpen||!tabs.Contains(t))return;
         checking=true;
         try{
             if(t.Changed)SelectTab(t,true);
@@ -261,10 +262,10 @@ internal sealed partial class Desk:Form {
             if(active==null)SelectTab(tabs.Count==0?Add(null):tabs[Math.Min(index,tabs.Count-1)],true);
             else{strip.Reveal();RefreshTabs();}
             Persist();
-        }catch(Exception ex){FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;}
+        }catch(Exception ex){await NoticeAsync("Feder PDF",ex.Message);}finally{checking=false;}
     }
     internal void Shortcut(string command){
-        if(checking||active==null)return;
+        if(checking||ModalOpen||active==null)return;
         int i=tabs.IndexOf(active),n=tabs.Count;
         switch(command){
             case "group":strip.NewGroup(active);break;

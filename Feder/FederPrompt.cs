@@ -4,12 +4,62 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using System.Collections.Generic;
 
+/* Keep the WinForms fallback on the exact same design tokens as studio.css.
+   The installer shares these tokens too, without relying on WebView2. */
+internal sealed class FederDialogPalette {
+    internal readonly Color Surface,Top,Raised,Field,Hover,Line,Strong,Text,Muted,Accent,AccentHover,On;
+    internal FederDialogPalette(bool dark){
+        Surface=dark?Hex("#202a2e"):Color.White;
+        Top=dark?Hex("#182226"):Hex("#f4f8f6");
+        Raised=dark?Hex("#263237"):Hex("#f1f6f4");
+        Field=dark?Hex("#192327"):Hex("#f6f9f8");
+        Hover=dark?Hex("#2d3b40"):Hex("#e6efeb");
+        Line=dark?Hex("#36464b"):Hex("#d1dfd9");
+        Strong=dark?Hex("#586e72"):Hex("#7c9892");
+        Text=dark?Hex("#eef5f3"):Hex("#172b29");
+        Muted=dark?Hex("#acbebb"):Hex("#506862");
+        Accent=dark?Hex("#99e3c9"):Hex("#166955");
+        AccentHover=dark?Hex("#b6f2de"):Hex("#115846");
+        On=dark?Hex("#122e28"):Color.White;
+    }
+    static Color Hex(string value){return ColorTranslator.FromHtml(value);}
+    internal void Button(Button button,string label,bool emphasized){
+        button.Text=label;button.AccessibleName=label;button.UseMnemonic=false;
+        button.Font=new Font("Segoe UI",9.5f,FontStyle.Regular);
+        button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderColor=Line;button.FlatAppearance.BorderSize=0;
+        button.BackColor=emphasized?Accent:Raised;button.ForeColor=emphasized?On:Text;
+        button.FlatAppearance.MouseOverBackColor=emphasized?AccentHover:Hover;
+        button.FlatAppearance.MouseDownBackColor=emphasized?AccentHover:Hover;
+        button.UseVisualStyleBackColor=false;
+    }
+    internal void CloseButton(Button button){
+        Button(button,"×",false);
+        button.Font=new Font("Segoe UI",13f,FontStyle.Regular);
+        button.BackColor=Surface;button.ForeColor=Muted;
+        button.FlatAppearance.BorderSize=0;button.TabStop=false;
+        button.FlatAppearance.MouseOverBackColor=Hover;button.FlatAppearance.MouseDownBackColor=Hover;
+    }
+    internal void Paint(Graphics g,Size size,int header,int footer,int radius){
+        if(size.Width<2||size.Height<2)return;
+        using(var fill=new SolidBrush(Top)){
+            if(footer>0&&footer<size.Height)g.FillRectangle(fill,0,footer,size.Width,size.Height-footer);
+        }
+        using(var pen=new Pen(Line)){
+            if(header>0)g.DrawLine(pen,0,header,size.Width,header);
+            if(footer>header)g.DrawLine(pen,0,footer,size.Width,footer);
+        }
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(var path=FederPrompt.Round(new Rectangle(0,0,Math.Max(1,size.Width-1),Math.Max(1,size.Height-1)),radius))
+        using(var pen=new Pen(Line,1))g.DrawPath(pen,path);
+    }
+}
 internal sealed class FederPrompt : Form {
-    readonly Label brand=new Label(), heading=new Label(), body=new Label();
+    readonly Label heading=new Label(), body=new Label();
     readonly TextBox longBody=new TextBox(), input=new TextBox();
     readonly Button close=new Button();
     readonly List<Button> actions=new List<Button>();
-    readonly Color ink, muted, accent, outline, surface, buttonInk;
+    readonly FederDialogPalette palette;
+    int headerDivider,footerDivider;
     readonly bool hasInput;
     readonly Control parent;
     internal string InputText { get { return input.Text; } }
@@ -27,29 +77,22 @@ internal sealed class FederPrompt : Form {
         parent=owner;
         Form ownerForm=owner==null?null:owner.FindForm();
         bool dark=ownerForm==null || ownerForm.BackColor.GetBrightness()<0.52f;
-        BackColor=dark?Color.FromArgb(22,30,35):Color.FromArgb(250,252,251);
-        ink=dark?Color.FromArgb(229,239,237):Color.FromArgb(26,42,39);
-        muted=dark?Color.FromArgb(169,187,183):Color.FromArgb(70,92,85);
-        accent=dark?Color.FromArgb(151,226,201):Color.FromArgb(24,100,83);
-        outline=dark?Color.FromArgb(64,88,84):Color.FromArgb(177,200,191);
-        surface=dark?Color.FromArgb(32,46,50):Color.FromArgb(232,241,238);
-        buttonInk=dark?Color.FromArgb(15,40,33):Color.White;
-        ForeColor=ink;Text=title;AccessibleName=title;AccessibleRole=AccessibleRole.Dialog;
+        palette=new FederDialogPalette(dark);BackColor=palette.Surface;
+        ForeColor=palette.Text;Text=title;AccessibleName=title;AccessibleRole=AccessibleRole.Dialog;
         FormBorderStyle=FormBorderStyle.None;StartPosition=ownerForm==null?FormStartPosition.CenterScreen:FormStartPosition.CenterParent;
         ShowInTaskbar=false;AutoScaleMode=AutoScaleMode.None;DoubleBuffered=true;KeyPreview=true;
         Font=new Font("Segoe UI",10f);
-        LabelStyle(brand,"Feder PDF",10,FontStyle.Bold,muted);
-        LabelStyle(heading,title=="Feder PDF"?T("Hinweis"):title,17,FontStyle.Bold,accent);
-        LabelStyle(body,description??"",10.5f,FontStyle.Regular,ink);
+        LabelStyle(heading,title=="Feder PDF"?T("Hinweis"):title,12.5f,FontStyle.Bold,palette.Text);
+        LabelStyle(body,description??"",10f,FontStyle.Regular,palette.Text);
         longBody.Multiline=true;longBody.ReadOnly=true;longBody.ScrollBars=ScrollBars.Vertical;longBody.WordWrap=true;
-        longBody.BorderStyle=BorderStyle.FixedSingle;longBody.Font=body.Font;longBody.BackColor=BackColor;longBody.ForeColor=ink;
+        longBody.BorderStyle=BorderStyle.FixedSingle;longBody.Font=body.Font;longBody.BackColor=palette.Field;longBody.ForeColor=palette.Text;
         longBody.Text=body.Text;longBody.AccessibleName=T("Meldung");longBody.TabStop=false;
         hasInput=value!=null;
-        input.Text=value??"";input.BackColor=surface;input.ForeColor=ink;input.BorderStyle=BorderStyle.FixedSingle;
+        input.Text=value??"";input.BackColor=palette.Field;input.ForeColor=palette.Text;input.BorderStyle=BorderStyle.FixedSingle;
         input.AccessibleName=T("Eingabe");input.Visible=hasInput;
-        ButtonStyle(close,"×",false);close.AccessibleName=T("Schliessen");close.TabStop=false;
+        palette.CloseButton(close);close.AccessibleName=T("Schliessen");
         close.Click+=delegate{Finish(DialogResult.Cancel);};
-        Controls.AddRange(new Control[]{brand,heading,body,longBody,input,close});
+        Controls.AddRange(new Control[]{heading,body,longBody,input,close});
         // Actions are ordered visually from least consequential to primary.
         if(third!=null)AddAction(third,thirdResult,false);
         if(secondary!=null)AddAction(secondary,secondaryResult,false);
@@ -60,22 +103,14 @@ internal sealed class FederPrompt : Form {
         if(hasInput)AcceptButton=actions[actions.Count-1];
         Shown+=delegate{Arrange();if(hasInput){input.Focus();input.SelectAll();}else InitialAction.Focus();};
         HandleCreated+=delegate{Arrange();};
-        Resize+=delegate{RoundControl(this,12);};
+        Resize+=delegate{RoundControl(this,Dip(12));};
         Arrange();
     }
     void LabelStyle(Label l,string text,float size,FontStyle weight,Color color){
         l.Text=text;l.Font=new Font("Segoe UI",size,weight);l.ForeColor=color;l.BackColor=Color.Transparent;l.AutoSize=false;l.UseMnemonic=false;
     }
-    void ButtonStyle(Button b,string label,bool emphasized){
-        b.Text=label;b.AccessibleName=label;b.UseMnemonic=false;b.Font=new Font("Segoe UI",10f,FontStyle.Bold);
-        b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=outline;b.FlatAppearance.BorderSize=emphasized?0:1;
-        b.BackColor=emphasized?accent:surface;b.ForeColor=emphasized?buttonInk:ink;
-        b.FlatAppearance.MouseOverBackColor=emphasized?ControlPaint.Light(accent,.12f):ControlPaint.Light(surface,.15f);
-        b.FlatAppearance.MouseDownBackColor=emphasized?ControlPaint.Dark(accent,.1f):ControlPaint.Dark(surface,.03f);
-        b.UseVisualStyleBackColor=false;
-    }
     void AddAction(string label,DialogResult result,bool primary){
-        var b=new Button();ButtonStyle(b,label,primary);b.Tag=result;b.TabIndex=actions.Count+2;
+        var b=new Button();palette.Button(b,label,primary);b.Tag=result;b.TabIndex=actions.Count+2;
         b.Click+=delegate{Finish(result);};actions.Add(b);Controls.Add(b);
     }
     void Finish(DialogResult result){DialogResult=result;Close();}
@@ -94,31 +129,42 @@ internal sealed class FederPrompt : Form {
     void Arrange(){
         if(actions.Count==0)return;
         Rectangle work=Screen.FromControl(parent??this).WorkingArea;
-        int margin=Dip(24),gap=Dip(10),width=Math.Min(Dip(540),Math.Max(Dip(220),work.Width-Dip(30)));
-        int w=width-margin*2,y=Dip(16);
-        close.SetBounds(width-margin-Dip(32),y,Dip(32),Dip(32));
-        brand.SetBounds(margin,y+Dip(4),w-Dip(48),Dip(28));
-        y+=Dip(46);int headH=HeightFor(heading,w);
-        heading.SetBounds(margin,y,w,headH);y=heading.Bottom+Dip(8);
-        int buttonH=Dip(42),total=gap*(actions.Count-1);
+        int margin=Dip(20),gap=Dip(8),width=Math.Min(Dip(480),Math.Max(Dip(220),work.Width-Dip(24)));
+        int w=width-margin*2;
+        int headW=Math.Max(1,w-Dip(40)),headH=HeightFor(heading,headW);
+        int headerHeight=Math.Max(Dip(50),headH+Dip(20));
+        close.SetBounds(width-margin-Dip(30),(headerHeight-Dip(30))/2,Dip(30),Dip(30));
+        heading.SetBounds(margin,(headerHeight-headH)/2,headW,headH);
+        headerDivider=headerHeight;
+        int y=headerHeight+Dip(16);
+        int buttonH=Dip(34),total=gap*(actions.Count-1);
         var sizes=new List<int>();
-        foreach(Button b in actions){int bw=Math.Min(w,Math.Max(Dip(112),TextRenderer.MeasureText(b.Text,b.Font).Width+Dip(26)));sizes.Add(bw);total+=bw;}
-        bool stack=total>w;int buttonsHeight=stack?actions.Count*buttonH+(actions.Count-1)*gap:buttonH;
-        int inputHeight=hasInput?Dip(36)+gap:0;
-        int availableBody=Math.Max(Dip(72),work.Height-Dip(50)-y-buttonsHeight-inputHeight-margin-gap*2);
+        foreach(Button b in actions){
+            int bw=Math.Min(w,Math.Max(Dip(86),TextRenderer.MeasureText(b.Text,b.Font).Width+Dip(24)));
+            sizes.Add(bw);total+=bw;
+        }
+        bool stack=total>w;
+        int buttonsHeight=stack?actions.Count*buttonH+(actions.Count-1)*gap:buttonH;
+        int inputHeight=hasInput?Dip(28)+gap:0;
+        // Only the body scrolls. The title, actions and input remain in reach.
+        int availableBody=Math.Max(Dip(54),work.Height-Dip(24)-y-buttonsHeight-inputHeight-Dip(40));
         int bodyHeight=HeightFor(body,w);
         bool overflow=bodyHeight>availableBody;
         body.Visible=!overflow;longBody.Visible=overflow;
         if(overflow){longBody.SetBounds(margin,y,w,availableBody);y=longBody.Bottom+gap;}
         else{body.SetBounds(margin,y,w,bodyHeight);y=body.Bottom+gap;}
-        if(hasInput){input.SetBounds(margin,y,w,Dip(36));y=input.Bottom+gap;}
+        if(hasInput){input.SetBounds(margin,y,w,Dip(28));y=input.Bottom+gap;}
+        footerDivider=y+Dip(7);y=footerDivider+Dip(12);
         if(stack){
-            for(int i=0;i<actions.Count;i++){actions[i].SetBounds(margin,y,w,buttonH);y+=buttonH+gap;}y-=gap;
+            for(int i=0;i<actions.Count;i++){actions[i].SetBounds(margin,y,w,buttonH);y+=buttonH+gap;}
+            y-=gap;
         }else{
             int x=width-margin-total;
-            for(int i=0;i<actions.Count;i++){actions[i].SetBounds(x,y,sizes[i],buttonH);x+=sizes[i]+gap;}y+=buttonH;
+            for(int i=0;i<actions.Count;i++){actions[i].SetBounds(x,y,sizes[i],buttonH);x+=sizes[i]+gap;}
+            y+=buttonH;
         }
-        foreach(Button b in actions)RoundControl(b,Dip(7));RoundControl(close,Dip(7));ClientSize=new Size(width,y+margin);Invalidate();
+        foreach(Button b in actions)RoundControl(b,Dip(7));RoundControl(close,Dip(7));
+        ClientSize=new Size(width,y+Dip(12));Invalidate();
     }
     internal static GraphicsPath Round(Rectangle bounds,int radius){
         var p=new GraphicsPath();int d=Math.Min(Math.Min(bounds.Width,bounds.Height),radius*2);
@@ -131,9 +177,7 @@ internal sealed class FederPrompt : Form {
         using(var p=Round(new Rectangle(0,0,c.Width,c.Height),radius)){var old=c.Region;c.Region=new Region(p);if(old!=null)old.Dispose();}
     }
     protected override void OnPaint(PaintEventArgs e){
-        base.OnPaint(e);e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-        using(var p=Round(new Rectangle(0,0,Math.Max(1,Width-1),Math.Max(1,Height-1)),Dip(12)))
-        using(var pen=new Pen(outline,1))e.Graphics.DrawPath(pen,p);
+        base.OnPaint(e);palette.Paint(e.Graphics,ClientSize,headerDivider,footerDivider,Dip(12));
     }
     internal DialogResult Present(Control owner){
         Form f=owner==null?null:owner.FindForm();

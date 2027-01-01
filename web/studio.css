@@ -265,3 +265,73 @@ dialog::backdrop,dialog#settings::backdrop,#printDesk::backdrop,dialog.fmodal::b
  dialog:not(.fmodal):not(#printDesk):not(#settings) :is(input[type=checkbox],input[type=radio],input[type=range],progress) {accent-color:var(--f-accent)}
  dialog:not(.fmodal):not(#printDesk):not(#settings) :is(.primaryButton,.secondaryButton):disabled {opacity:.55}
 }
+
+/* Keep one dialog language: understated headings, the same fields and footer
+   rhythm as Settings. These selectors target viewer chrome only. */
+@media screen {
+ :is(#passwordDialog,#documentPropertiesDialog,#altTextDialog,#newAltTextDialog,#altTextSettingsDialog,#addSignatureDialog,#editSignatureDescriptionDialog,#commentManagerDialog,#printServiceDialog) {
+  font:14px/1.45 var(--f-font);
+  --dialog-bg-color:var(--f-surface);
+  --dialog-border-color:var(--f-line);
+  --dialog-shadow:var(--f-shadow);
+  --text-secondary-color:var(--f-muted);
+  --separator-color:var(--f-line);
+  --textarea-bg-color:var(--f-field);
+  --textarea-border-color:var(--f-line-strong);
+  --textarea-fg-color:var(--f-text);
+  --input-text-bg-color:var(--f-field);
+  --input-text-fg-color:var(--f-text);
+ }
+ :is(#passwordDialog,#documentPropertiesDialog,#altTextDialog,#newAltTextDialog,#altTextSettingsDialog,#addSignatureDialog,#editSignatureDescriptionDialog,#printServiceDialog) {
+  max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);
+  overflow:auto;box-sizing:border-box;
+ }
+ :is(#altTextDialog,#newAltTextDialog,#altTextSettingsDialog,#addSignatureDialog,#editSignatureDescriptionDialog,#commentManagerDialog) .mainContainer > .title > span,
+ #altTextDialog #overallDescription .title {
+  color:var(--f-text);font:650 16px/1.35 var(--f-font);letter-spacing:-.12px;
+ }
+ :is(#passwordDialog,#documentPropertiesDialog,#altTextDialog,#newAltTextDialog,#altTextSettingsDialog,#addSignatureDialog,#editSignatureDescriptionDialog,#commentManagerDialog,#printServiceDialog) :is(:link,:visited) {
+  color:var(--f-accent);text-decoration:underline;text-underline-offset:2px;
+ }
+ :is(#passwordDialog,#documentPropertiesDialog,#printServiceDialog) .buttonRow {
+  justify-content:flex-end;gap:8px;padding-top:12px;margin-top:10px;border-top:1px solid var(--f-line);
+ }
+ #passwordDialog {width:min(340px,calc(100vw - 28px));text-align:start;padding:20px}
+ #passwordDialog > .row {display:block}
+ #passwordDialog label{display:block;font-weight:550}
+ #passwordDialog #password{width:100%;box-sizing:border-box;padding:8px 10px;margin:9px 0}
+ #documentPropertiesDialog{padding:18px}
+ #documentPropertiesDialog .row > span{color:var(--f-muted)}
+ #documentPropertiesDialog .row > p{color:var(--f-text);overflow-wrap:anywhere}
+ #printServiceDialog{width:min(360px,calc(100vw - 28px));padding:20px;text-align:start}
+ #printServiceDialog > .row{display:block;font-weight:550}
+ #printServiceDialog > .row:has(progress){display:flex;align-items:center;gap:12px;margin:13px 0 2px;font-weight:400}
+ #printServiceDialog progress{appearance:none;flex:1;min-width:0;width:auto;height:7px;display:block;border:0;border-radius:10px;background:var(--f-raised);overflow:hidden}
+ #printServiceDialog progress::-webkit-progress-bar{background:var(--f-raised);border-radius:10px}
+ #printServiceDialog progress::-webkit-progress-value{background:var(--f-accent);border-radius:10px}
+ #printServiceDialog .relative-progress{display:block;min-width:5ch;color:var(--f-text);font-variant-numeric:tabular-nums;text-align:end}
+
+ /* The diagnostic panel previously used a standalone white-card layout. The
+    same header, quiet close button and divided footer as Settings are enough. */
+ dialog#diagnostics{width:550px;max-width:calc(100vw - 24px);max-height:calc(100vh - 26px);padding:0;overflow:hidden;border-radius:var(--f-panel-radius);box-sizing:border-box}
+ #diagnostics[open]{display:flex;flex-direction:column}
+ #diagnostics .head{flex:none;padding:15px 19px;border-bottom:1px solid var(--f-line);gap:12px}
+ #diagnostics > p{flex:none;padding:0 19px;margin:14px 0 8px;overflow-wrap:anywhere}
+ #diagnostics pre{flex:1;min-height:100px;margin:0 19px 16px;border-radius:var(--f-radius);overflow:auto;box-sizing:border-box;overflow-wrap:anywhere}
+ #diagnostics footer{flex:none;justify-content:flex-end;gap:7px;margin:0;padding:11px 16px;background:var(--f-top);border-top:1px solid var(--f-line)}
+ :is(#settings #exitPrefs,#printDesk #pdClose,#diagnostics #closeLog){color:var(--f-muted);background:transparent;border:0;min-height:34px;padding:7px;border-radius:var(--f-radius)}
+ :is(#settings #exitPrefs,#printDesk #pdClose,#diagnostics #closeLog):hover{background:var(--f-hover);color:var(--f-text)}
+ :is(#settings #exitPrefs,#printDesk #pdClose,#diagnostics #closeLog) svg{width:18px;height:18px}
+ :where(dialog) textarea:focus-visible{outline:2px solid var(--f-accent);outline-offset:-2px}
+
+ @media (forced-colors:active) {
+  :is(#passwordDialog,#documentPropertiesDialog,#altTextDialog,#newAltTextDialog,#altTextSettingsDialog,#addSignatureDialog,#editSignatureDescriptionDialog,#commentManagerDialog,#printServiceDialog) {
+   --dialog-bg-color:Canvas;--dialog-border-color:CanvasText;--dialog-shadow:none;
+   --text-secondary-color:CanvasText;--separator-color:CanvasText;
+   --textarea-bg-color:Field;--textarea-border-color:ButtonBorder;--textarea-fg-color:FieldText;
+   --input-text-bg-color:Field;--input-text-fg-color:FieldText;
+  }
+  #printServiceDialog progress{appearance:auto;forced-color-adjust:auto}
+  :where(dialog) textarea:focus-visible{outline-color:Highlight}
+ }
+}

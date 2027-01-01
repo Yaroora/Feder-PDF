@@ -27,7 +27,7 @@ internal sealed partial class FederWindow : UserControl {
     }
     void SetReady(){
         MemoryTarget(!Visible);
-        ready=true;
+        ready=true;desk.PublishUpdateUi(this);
         if(FilePath!=null)OpenBlank(FilePath);
         if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);
     }
@@ -51,7 +51,7 @@ internal sealed partial class FederWindow : UserControl {
         }
         started=true;
         try{await StartViewer();}
-        catch(Exception ex){if(!IsDisposed)FederPrompt.Show(desk,ex.Message,"Feder PDF");}
+        catch(Exception ex){if(!IsDisposed)await desk.NoticeAsync("Feder PDF",ex.Message);}
     }
     internal async Task<bool> CanClose(bool automatic=false){
         if(!started||!ready||view.CoreWebView2==null)return !Changed;
@@ -66,7 +66,7 @@ internal sealed partial class FederWindow : UserControl {
             await view.ExecuteScriptAsync("window.federSave()");
             return await WaitIdle()&&await view.ExecuteScriptAsync("window.federDirty?.()")=="false";
         }
-        var answer=FederPrompt.Choose(desk,FederLocale.T("Änderungen speichern?"),FederLocale.T("Änderungen in „")+Path.GetFileName(FilePath)+FederLocale.T("“ vor dem Schließen speichern?"),FederLocale.T("Speichern"),DialogResult.Yes,FederLocale.T("Nicht speichern"),DialogResult.No,FederLocale.T("Abbrechen"),DialogResult.Cancel);
+        var answer=await desk.PromptAsync(FederLocale.T("Änderungen speichern?"),FederLocale.T("Änderungen in „")+Path.GetFileName(FilePath)+FederLocale.T("“ vor dem Schließen speichern?"),FederLocale.T("Speichern"),DialogResult.Yes,FederLocale.T("Nicht speichern"),DialogResult.No,FederLocale.T("Abbrechen"),DialogResult.Cancel);
         if(answer==DialogResult.Cancel)return false;
         if(answer==DialogResult.No)return true;
         await view.ExecuteScriptAsync("window.federSave()");
@@ -77,7 +77,7 @@ internal sealed partial class FederWindow : UserControl {
             if(saving==0&&await view.ExecuteScriptAsync("window.federBusy?.()")!="true")return true;
             await Task.Delay(100);
         }
-        FederPrompt.Show(desk,FederLocale.T("Speichern läuft noch. Bitte erneut schließen, sobald die Datei gespeichert ist."));return false;
+        await desk.NoticeAsync("Feder PDF",FederLocale.T("Speichern läuft noch. Bitte erneut schließen, sobald die Datei gespeichert ist."));return false;
     }
     internal Task<string> Run(string js)=>view.ExecuteScriptAsync(js);
     string Assets(){
@@ -98,7 +98,7 @@ internal sealed partial class FederWindow : UserControl {
         if(picking||current!=null)return;
         picking=true;FilePath=path;desk.RefreshTabs();desk.Schedule();
         try{await Pick(path);}
-        catch(Exception ex){if(!IsDisposed){FilePath=null;desk.RefreshTabs();FederPrompt.Show(desk,ex.Message,"Feder PDF");}}
+        catch(Exception ex){if(!IsDisposed){FilePath=null;desk.RefreshTabs();await desk.NoticeAsync("Feder PDF",ex.Message);}}
         finally{picking=false;}
     }
     async Task StartViewer(){
@@ -141,14 +141,14 @@ internal sealed partial class FederWindow : UserControl {
         bool navigated=false;
         void External(string url){
             if(!Uri.TryCreate(url,UriKind.Absolute,out var u)||u.Scheme is not ("https" or "http")||u.Host=="feder.local")return;
-            BeginInvoke(new Action(()=>{
-                if(!FederPrompt.Ask(desk,FederLocale.T("Link im Browser öffnen?"),u.AbsoluteUri,FederLocale.T("Link öffnen"),FederLocale.T("Abbrechen")))return;
+            BeginInvoke(new Action(async()=>{
+                if(await desk.PromptAsync(FederLocale.T("Link im Browser öffnen?"),u.AbsoluteUri,FederLocale.T("Link öffnen"),DialogResult.Yes,FederLocale.T("Abbrechen"))!=DialogResult.Yes)return;
                 try{
                     var brave=new[]{Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}
                         .Select(f=>Path.Combine(Environment.GetFolderPath(f),"BraveSoftware","Brave-Browser","Application","brave.exe")).FirstOrDefault(File.Exists);
                     if(brave!=null){var start=new ProcessStartInfo(brave){UseShellExecute=false};start.ArgumentList.Add(u.AbsoluteUri);Process.Start(start);}
                     else Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});
-                }catch(Exception err){FederPrompt.Show(desk,err.Message,FederLocale.T("Link konnte nicht geöffnet werden"));}
+                }catch(Exception err){await desk.NoticeAsync(FederLocale.T("Link konnte nicht geöffnet werden"),err.Message);}
             }));
         }
         c.NavigationStarting+=(_,e)=>{
@@ -175,7 +175,7 @@ internal sealed partial class FederWindow : UserControl {
 
     void Save(object? sender,CoreWebView2DownloadStartingEventArgs e){
         var def=e.GetDeferral();saving++;e.Handled=true;
-        BeginInvoke(new Action(()=>{
+        BeginInvoke(new Action(async()=>{
             try{
                 var op=e.DownloadOperation;
                 var name=Path.GetFileName(e.ResultFilePath);
@@ -188,14 +188,14 @@ internal sealed partial class FederWindow : UserControl {
                 string tmp=Path.Combine(Path.GetDirectoryName(target)!,"Feder-"+Guid.NewGuid()+".tmp");
                 e.ResultFilePath=tmp;
                 bool done=false;
-                op.StateChanged+=(_,_)=>{
+                op.StateChanged+=async (_,_)=>{
                     if(done||op.State==CoreWebView2DownloadState.InProgress)return;
                     done=true;saving--;
                     try{
                         if(op.State!=CoreWebView2DownloadState.Completed)throw new IOException(op.InterruptReason.ToString());
                         File.Move(tmp,target,replace);
                         
-                    }catch(Exception ex){FederPrompt.Show(this,ex.Message,FederLocale.T("Speichern fehlgeschlagen"));}
+                    }catch(Exception ex){await desk.NoticeAsync(FederLocale.T("Speichern fehlgeschlagen"),ex.Message);}
                 };
             }catch(Exception ex){saving--;e.Cancel=true;FederPrompt.Show(desk,ex.Message);}
             finally{def.Complete();}

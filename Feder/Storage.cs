@@ -20,6 +20,8 @@ partial class FederWindow {
         try{
             string msg=e.TryGetWebMessageAsString();
             switch(msg){
+                case string req when req.StartsWith("federUpdate:"):desk.ReceiveUpdateUi(this,req[12..]);break;
+                case string req when req.StartsWith("federModal:"):desk.ReceiveModal(this,req[11..]);break;
                 case string req when req.StartsWith("tab:"):desk.Shortcut(req[4..]);break;
                 case string req when req.StartsWith("spot:"):if(FilePath!=null){Position=req[5..];desk.Schedule();}break;
                 case string req when req.StartsWith("spell:"):
@@ -34,7 +36,7 @@ partial class FederWindow {
                 case "theme:dark":desk.Theme(false);break;
                 case "ready":SetReady();break;
                 case "usage":Usage();break;
-                case "checkUpdates": if(desk.active==this) _=desk.CheckUpdates(true);break; case string req when req.StartsWith("language:"): if(desk.active==this)desk.RequestLanguage(req[9..]);break;
+                case "checkUpdates": if(desk.active==this) _=desk.CheckUpdates(true);break; case string req when req.StartsWith("language:"): if(desk.active==this)await desk.RequestLanguage(req[9..]);break;
                 case string req when req.StartsWith("limits:"):
                     var numbers=req[7..].Split(',').Select(int.Parse).ToArray();
                     File.WriteAllText(Limits,JsonSerializer.Serialize(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)}));Usage();break;
@@ -58,6 +60,12 @@ partial class FederWindow {
                     if(current==null)return;
                     var list=Directory.Exists(Versions)?Directory.GetFiles(Versions,"*.pdf").OrderDescending().Select(f=>new{id=Path.GetFileName(f),size=new FileInfo(f).Length}).ToArray():[];
                     Reply(new{action="history",list});break;
+                case string req when req.StartsWith("restorePrompt:"):
+                    string item=req[14..];
+                    if(desk.active!=this||writing||current==null||item!=Path.GetFileName(item)||!item.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)||!File.Exists(Path.Combine(Versions,item)))break;
+                    if(await desk.PromptAsync(FederLocale.T("Diese Version wiederherstellen?"),item[..Math.Min(19,item.Length)]+"\n"+FederLocale.T("Der aktuelle Stand bleibt im Verlauf."),FederLocale.T("Wiederherstellen"),DialogResult.Yes,FederLocale.T("Abbrechen"))==DialogResult.Yes&&!IsDisposed&&desk.active==this)
+                        Reply(new{action="restore-approved",id=item});
+                    break;
                 case "close":desk.CloseOne(this);break;
                 case "begin":
                     if(current==null||writing||baseline==null)throw new IOException(FederLocale.T("Datei noch nicht bereit."));

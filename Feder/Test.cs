@@ -115,7 +115,9 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="restore"){
      Log("tabs "+tabs.Count+" "+active!.Group?.Name+" "+active.Group?.ColorIndex+" "+active.Group?.Collapsed+" shared="+(tabs[0].Group==tabs[1].Group));
      Bar("restore32");SelectTab(tabs[0]);await Ready(active!);Bar("unfold32");
-   }else if(task=="dialogs5107"){ await TestDialogs5107();
+   }else if(task=="inlineui5108"){await TestIntegratedUi5108();
+    }else if(task=="updatelifecycle5108"){await TestUpdateLifecycle5108();
+    }else if(task=="dialogs5107"){ await TestDialogs5107();
     }else if(task=="language5106"){ await TestLanguage5106();
    }else if(task=="updateui5106"){ await TestUpdateUi5106();
    }else if(task=="cleanup5106"){ RegressionCleanup5106.Run(Path.Combine(Environment.CurrentDirectory,"cleanup-fixtures"));Log("CLEANUP PASS");

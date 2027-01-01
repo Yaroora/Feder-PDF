@@ -53,16 +53,18 @@ partial class Desk {
         await active!.Run("document.documentElement.dataset.skin='dark'");
         bool sawLanguage=false;
         string next=FederLocale.Code=="de"?"en":"de";
-        using(var timer=new System.Windows.Forms.Timer{Interval=80}){
-            timer.Tick+=(_,_)=>{
-                var dlg=Application.OpenForms.OfType<FederPrompt>().LastOrDefault(x=>x.Visible);
-                if(dlg==null)return;timer.Stop();
-                sawLanguage=dlg.Text==FederLocale.T("Sprache ändern")&&dlg.Controls.OfType<Button>().Any(b=>b.Text==FederLocale.T("Jetzt neu starten"));
-                using var bmp=new Bitmap(dlg.Width,dlg.Height);dlg.DrawToBitmap(bmp,new Rectangle(Point.Empty,dlg.Size));bmp.Save("language-prompt.png",System.Drawing.Imaging.ImageFormat.Png);
-                dlg.Controls.OfType<Button>().Single(b=>b.Tag is DialogResult r&&r==DialogResult.Cancel).PerformClick();
-            };
-            timer.Start();testLanguagePrompt=true;RequestLanguage(next);testLanguagePrompt=false;
+        async Task DriveLanguage(){
+            for(int i=0;i<100;i++){
+                if(await active!.Run("Boolean(document.querySelector('#federModal[open]'))")=="true"){
+                    sawLanguage=true;await Snap("language-prompt-inline");
+                    await active.Run("document.querySelector('#federModal .feder-modal-close').click()");
+                    return;
+                }
+                await Task.Delay(80);
+            }
+            modal?.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));
         }
+        testLanguagePrompt=true;var languageTask=RequestLanguage(next);await DriveLanguage();await languageTask;testLanguagePrompt=false;
         Check(sawLanguage&&FederLocale.Choice==next&&!restartLanguage,"actual language restart prompt and later");
         Log("DIALOG TOTAL "+pass+" pass "+fail+" fail");
     }
