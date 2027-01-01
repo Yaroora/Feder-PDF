@@ -61,12 +61,12 @@ jobs:
           PY
       - name: Package verified beta
         run: bash macos/build.sh package '${{ matrix.arch }}'
-      - name: Upload app disk image and checksum
+      - name: Upload verified app archive and checksum
         uses: actions/upload-artifact@v4
         with:
           name: Feder-macOS-beta-${{ matrix.arch }}
           path: |
-            macos/dist/${{ matrix.arch }}/*.dmg
+            macos/dist/${{ matrix.arch }}/*.zip
             macos/dist/${{ matrix.arch }}/SHA256SUMS.txt
           if-no-files-found: error
       - name: Print synthetic native test failure report
@@ -96,9 +96,9 @@ jobs:
             ${{ runner.temp }}/feder-qa/diagnostics.json
           if-no-files-found: warn
 
-  draft-prerelease:
+  publish-macos-prerelease:
     needs: native
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'macos-beta-')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/macos-beta' && contains(github.event.head_commit.message, '[macos-beta-release]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -123,10 +123,10 @@ jobs:
           sums = []
           for arch in ('arm64', 'x86_64'):
               directory = root / arch
-              images = list(directory.glob('*.dmg'))
+              images = list(directory.glob('*.zip'))
               assert len(images) == 1, images
               image = images[0]
-              assert image.stat().st_size > 0 and image.name.endswith('_' + arch + '.dmg'), image
+              assert image.stat().st_size > 0 and image.name.endswith('_' + arch + '.zip'), image
               match = re.fullmatch(r'([0-9a-f]{64})  ([^/\\\r\n]+)\n?', (directory / 'SHA256SUMS.txt').read_text())
               assert match and match.group(2) == image.name
               with image.open('rb') as f:
@@ -136,19 +136,19 @@ jobs:
           (root / 'SHA256SUMS.txt').write_text(''.join(sums))
           print('Both Mac packages verified.')
           PY
-      - name: Create draft prerelease (never publish or mark latest)
+      - name: Publish tested macOS prerelease (never mark latest)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: macos-beta-1
         run: |
           cat > release/NOTES.md <<'EOF'
           ## Feder PDF for macOS — experimental beta
-          - Requires macOS 15 or later. Use `arm64` for Apple Silicon, or `x86_64` for Intel.
-          - Both packages passed the automated native tests; this includes PDF opening, editing, saving and reopening with a synthetic document.
+          - Requires macOS 15 or later. Use `arm64` for Apple Silicon, or `x86_64` for Intel. Unzip the matching archive and drag Feder PDF to Applications.
+          - Both architectures passed native tests, including PDF opening, editing, saving and reopening a synthetic PDF. The app archive was extracted and its signature and architecture reverified.
           - The beta is free and ad-hoc signed, not notarized by Apple. macOS may block the first launch. Verify the official source and SHA-256 before opening. See [Apple's security guidance](https://support.apple.com/102445). Managed Macs may prohibit these apps.
-          - Mac updates are manual during the beta. This prerelease does not change the stable Windows release or its updater.
+          - Mac updates are manual during the beta. Color-coded tab groups and some Windows-specific features are not yet supported. This prerelease does not change the stable Windows release or its updater. See the [Mac beta documentation](https://github.com/Yaroora/Feder-PDF/tree/macos-beta/macos).
           - Physical trackpad, keyboard, printing, accessibility and first-launch Gatekeeper behavior still need manual testing on actual Mac hardware. Use copies of important PDFs.
           EOF
-          gh release create "$TAG" release/arm64/*.dmg release/x86_64/*.dmg release/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false \
+          gh release create "$TAG" release/arm64/*.zip release/x86_64/*.zip release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title 'Feder PDF for macOS — beta' --notes-file release/NOTES.md
