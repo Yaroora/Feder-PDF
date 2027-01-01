@@ -12,17 +12,17 @@ if [[ "$(uname -s)" != Darwin ]]; then echo 'Build on macOS with Xcode Command L
 if [[ "$MODE" == package ]]; then
   test -x "$EXE"
   /usr/bin/codesign --verify --strict --verbose=2 "$APP"
-  IMAGE="$DIST/Feder_PDF_${VERSION}_${ARCH}.dmg"
-  test ! -e "$IMAGE" || { echo 'Refusing to overwrite existing disk image.' >&2; exit 2; }
-  STAGE="$(mktemp -d "${TMPDIR:-/tmp}/feder-dmg.XXXXXX")"
-  trap 'case "$STAGE" in "${TMPDIR:-/tmp}"/feder-dmg.*) rm -rf -- "$STAGE";; esac' EXIT
-  /usr/bin/ditto "$APP" "$STAGE/Feder PDF.app"
-  ln -s /Applications "$STAGE/Applications"
-  cp "$ROOT/macos/INSTALL.txt" "$STAGE/READ ME.txt"
-  /usr/bin/hdiutil create -volname 'Feder PDF Beta' -srcfolder "$STAGE" -ov -format UDZO "$IMAGE"
-  /usr/bin/hdiutil verify "$IMAGE"
-  (cd "$DIST" && shasum -a 256 "$(basename "$IMAGE")" > SHA256SUMS.txt)
-  echo "Packaged: $IMAGE"
+  ARCHIVE="$DIST/Feder_PDF_${VERSION}_${ARCH}.zip"
+  test ! -e "$ARCHIVE" || { echo 'Refusing to overwrite existing archive.' >&2; exit 2; }
+  /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$APP" "$ARCHIVE"
+  STAGE="$(mktemp -d "${TMPDIR:-/tmp}/feder-zip.XXXXXX")"
+  trap 'case "$STAGE" in "${TMPDIR:-/tmp}"/feder-zip.*) rm -rf -- "$STAGE";; esac' EXIT
+  /usr/bin/ditto -x -k "$ARCHIVE" "$STAGE"
+  RESTORED="$STAGE/Feder PDF.app"
+  /usr/bin/codesign --verify --strict --verbose=2 "$RESTORED"
+  [[ "$(/usr/bin/lipo -archs "$RESTORED/Contents/MacOS/FederPDF")" == "$ARCH" ]]
+  (cd "$DIST" && shasum -a 256 "$(basename "$ARCHIVE")" > SHA256SUMS.txt)
+  echo "Packaged and reverified: $ARCHIVE"
   exit 0
 fi
 [[ "$MODE" == build ]] || { echo 'Usage: build.sh build|package [arm64|x86_64]' >&2; exit 2; }
@@ -50,7 +50,7 @@ for relative in ('web/viewer.mjs', 'build/pdf.mjs', 'build/pdf.worker.mjs'):
     module.write_bytes(prelude + b'\n;\n' + original)
     print('Injected Mac-only polyfill:', relative)
 PY
-cp "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-NOTICES.md" "$ROOT/LICENSE-PDFJS.txt" "$APP/Contents/Resources/"
+cp "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-NOTICES.md" "$ROOT/LICENSE-PDFJS.txt" "$ROOT/macos/INSTALL.txt" "$APP/Contents/Resources/"
 ICONSET="$DIST/Feder.iconset"
 mkdir -p "$ICONSET"
 # Reuse the largest embedded PNG rather than the ICO's first 16px frame.
