@@ -6,7 +6,7 @@ An experimental native Mac version of Feder PDF. It reuses the existing PDF view
 
 The beta is free. Neither the developer nor the person using it needs a paid Apple Developer membership for this build. It uses a free ad-hoc code signature, not a Developer ID certificate, and is not notarized by Apple.
 
-Requires macOS 15 or later. Download the Mac beta from this repository's prereleases when available. Choose `arm64` for an Apple Silicon Mac or `x86_64` for an Intel Mac. Open the disk image and drag Feder PDF to Applications.
+Requires macOS 15 or later. Download the Mac beta from this repository's prereleases when available. Choose `arm64` for an Apple Silicon Mac or `x86_64` for an Intel Mac. Unzip the downloaded archive and drag Feder PDF to Applications.
 
 macOS can block the first launch because Apple has not verified the developer. Only consider approving the app if you trust the source and have verified the download. Follow [Apple's per-app guidance](https://support.apple.com/102445); do not disable system security globally. A school or employer may prohibit unnotarized applications.
 
@@ -40,7 +40,7 @@ bash macos/tests/run.sh "macos/dist/arm64/Feder PDF.app"
 bash macos/build.sh package arm64
 ```
 
-Use `x86_64` instead on Intel. The `macos-beta` workflow builds and runs the application on separate Apple Silicon and Intel macOS runners. It creates disk images only after the native test report passes.
+Use `x86_64` instead on Intel. The `macos-beta` workflow builds and runs the application on separate Apple Silicon and Intel macOS runners. It creates and verifies the signed application ZIPs only after the native test report passes.
 
 Automated tests do not replace manual checks of Gatekeeper first launch, trackpad gestures, printing, accessibility, or a managed Mac's restrictions.
 
