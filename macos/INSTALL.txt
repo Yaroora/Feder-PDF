@@ -1,6 +1,7 @@
 Feder PDF for macOS — beta
 
-Drag Feder PDF to Applications, then open it from Applications.
+Unzip the downloaded archive. Drag Feder PDF to Applications,
+then open it from Applications.
 Requires macOS 15 or later. Use arm64 for Apple Silicon (M-series),
 or x86_64 for an Intel Mac. Check Apple menu > About This Mac.
 
