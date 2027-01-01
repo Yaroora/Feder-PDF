@@ -10,7 +10,7 @@ A free, open-source PDF editor for Windows. Made for reading, annotating and org
 - Pen, highlighter, eraser, ruler, shapes and text annotations
 - Rich text, including superscript and subscript
 - Selection, signatures, undo/redo, version history and autosave
-- Print preview and updates through GitHub
+- Print preview and updates through GitHub\n- Interface in English, German, French, Italian and Spanish
 
 ## Installation
 

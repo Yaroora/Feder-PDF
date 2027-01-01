@@ -23,7 +23,7 @@ internal static class FederSpelling {
                 var cls=Type.GetTypeFromCLSID(new Guid("7AB36653-1796-484B-BDFA-E74F1DB7C1DC"),true)!;
                 var factory=(IFactory)Activator.CreateInstance(cls)!;
                 try {
-                    foreach(var lang in new[]{"de-CH","de-DE"}) {
+                    foreach(var lang in (FederLocale.Code=="de"?new[]{"de-CH","de-DE"}:new[]{FederLocale.Tag})) {
                         factory.IsSupported(lang,out int supported);
                         if(supported!=0){factory.Create(lang,out checker);break;}
                     }

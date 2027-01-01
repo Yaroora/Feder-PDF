@@ -34,12 +34,12 @@ partial class FederWindow {
                 case "theme:dark":desk.Theme(false);break;
                 case "ready":SetReady();break;
                 case "usage":Usage();break;
-                case "checkUpdates": if(desk.active==this) _=desk.CheckUpdates(true);break;
+                case "checkUpdates": if(desk.active==this) _=desk.CheckUpdates(true);break; case string req when req.StartsWith("language:"): if(desk.active==this)desk.RequestLanguage(req[9..]);break;
                 case string req when req.StartsWith("limits:"):
                     var numbers=req[7..].Split(',').Select(int.Parse).ToArray();
                     File.WriteAllText(Limits,JsonSerializer.Serialize(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)}));Usage();break;
                 case "file":
-                    if(e.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file || !File.Exists(file.Path)||!file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException("Bitte eine lokale PDF auswählen.");
+                    if(e.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file || !File.Exists(file.Path)||!file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Bitte eine lokale PDF auswählen."));
                     string path=Path.GetFullPath(file.Path);
                     if(current!=null||FilePath==null||!string.Equals(path,FilePath,StringComparison.OrdinalIgnoreCase)){
                         desk.Open(path,this);return;
@@ -60,13 +60,13 @@ partial class FederWindow {
                     Reply(new{action="history",list});break;
                 case "close":desk.CloseOne(this);break;
                 case "begin":
-                    if(current==null||writing||baseline==null)throw new IOException("Datei noch nicht bereit.");
+                    if(current==null||writing||baseline==null)throw new IOException(FederLocale.T("Datei noch nicht bereit."));
                     writing=true;saving++;
                     temp=Path.Combine(Path.GetDirectoryName(current)!,".Feder-"+Guid.NewGuid()+".tmp");
                     stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072);
                     Reply(new{action="next"});break;
                 case "end":
-                    if(stream==null||current==null||temp==null)throw new IOException("Übertragung unterbrochen.");
+                    if(stream==null||current==null||temp==null)throw new IOException(FederLocale.T("Übertragung unterbrochen."));
                     stream.Dispose();stream=null;
                     await Task.Run(()=>Commit(temp));
                     writing=false;saving--;temp=null;
@@ -76,19 +76,19 @@ partial class FederWindow {
                     if(msg.StartsWith("data:")&&stream!=null){
                         stream.Write(Convert.FromBase64String(msg.Substring(5)));Reply(new{action="next"});
                     }else if(msg.StartsWith("restore:")){
-                        if(writing){Reply(new{action="restore-error",message="Speichern läuft noch. Bitte erneut versuchen."});break;}
-                        if(current==null||baseline==null)throw new IOException("Datei noch nicht bereit.");
+                        if(writing){Reply(new{action="restore-error",message=FederLocale.T("Speichern läuft noch. Bitte erneut versuchen.")});break;}
+                        if(current==null||baseline==null)throw new IOException(FederLocale.T("Datei noch nicht bereit."));
                         var id=msg.Substring(8);
-                        if(id!=Path.GetFileName(id)||!id.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException("Ungültige Version.");
+                        if(id!=Path.GetFileName(id)||!id.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Ungültige Version."));
                         var old=Path.Combine(Versions,id);
-                        if(!File.Exists(old))throw new IOException("Diese Version ist nicht mehr verfügbar.");
+                        if(!File.Exists(old))throw new IOException(FederLocale.T("Diese Version ist nicht mehr verfügbar."));
                         writing=true;saving++;
                         temp=Path.Combine(Path.GetDirectoryName(current)!,".Feder-"+Guid.NewGuid()+".tmp");
                         await Task.Run(()=>{File.Copy(old,temp);File.SetAttributes(temp,File.GetAttributes(temp)&~FileAttributes.ReadOnly);});
                         // Parse the staged version independently before touching the original.
                         var stagedHash=await Task.Run(()=>Hash(temp));
                         await ValidateRestore(temp);
-                        await Task.Run(()=>{if(Hash(temp)!=stagedHash)throw new IOException("Version wurde während der Prüfung verändert.");Commit(temp);});
+                        await Task.Run(()=>{if(Hash(temp)!=stagedHash)throw new IOException(FederLocale.T("Version wurde während der Prüfung verändert."));Commit(temp);});
                         temp=null;saving--;writing=false;
                         desk.BeginInvoke(new Action(()=>desk.Reload(this)));
                     }else if(msg.StartsWith("scale:")&&int.TryParse(msg[6..],out int size)){
@@ -111,7 +111,7 @@ partial class FederWindow {
             const string expression="(async()=>{let task;try{const f=document.getElementById('federRestoreValidationInput')?.files[0];if(!f)return false;const {getDocument}=await import('../build/pdf.mjs');task=getDocument({data:new Uint8Array(await f.arrayBuffer()),stopAtErrors:true});const d=await task.promise;if(d.numPages<1)return false;await d.getPage(1);if(d.numPages>1)await d.getPage(d.numPages);return true}catch{return false}finally{if(task)await task.destroy()}})()";
             using var reply=JsonDocument.Parse(await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate",JsonSerializer.Serialize(new{expression,awaitPromise=true,returnByValue=true})).WaitAsync(TimeSpan.FromSeconds(45)));
             if(!reply.RootElement.TryGetProperty("result",out var result)||!result.TryGetProperty("value",out var valid)||valid.ValueKind!=JsonValueKind.True)
-                throw new IOException("Version ist beschädigt oder nicht lesbar. Original unverändert.");
+                throw new IOException(FederLocale.T("Version ist beschädigt oder nicht lesbar. Original unverändert."));
         } finally {
             try{await c.ExecuteScriptAsync("document.getElementById('"+id+"')?.remove()");}catch{}
         }
@@ -124,18 +124,18 @@ partial class FederWindow {
     void Commit(string staged){
         using(var f=File.OpenRead(staged)){
             var header=new byte[1024];int count=f.Read(header);
-            if(!Encoding.ASCII.GetString(header,0,count).Contains("%PDF-"))throw new IOException("Ungültige PDF. Original unverändert.");
+            if(!Encoding.ASCII.GetString(header,0,count).Contains("%PDF-"))throw new IOException(FederLocale.T("Ungültige PDF. Original unverändert."));
             f.Seek(-Math.Min(4096,f.Length),SeekOrigin.End);
-            if(!new StreamReader(f).ReadToEnd().Contains("%%EOF"))throw new IOException("Unvollständiger Export.");
+            if(!new StreamReader(f).ReadToEnd().Contains("%%EOF"))throw new IOException(FederLocale.T("Unvollständiger Export."));
         }
         Directory.CreateDirectory(Versions);
         using var gate=new FileStream(Path.Combine(Versions,"write.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         var next=Hash(staged);
-        if(Hash(current!)!=baseline)throw new IOException("Die PDF wurde extern geändert. Bitte über „Kopie speichern“ sichern.");
+        if(Hash(current!)!=baseline)throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über „Kopie speichern“ sichern."));
         if(next==baseline){File.Delete(staged);return;}
         var bak=Path.Combine(Versions,DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".pdf");
         File.Copy(current!,bak);
-        if(Hash(bak)!=baseline)throw new IOException("Versionskonflikt. Bitte eine Kopie speichern.");
+        if(Hash(bak)!=baseline)throw new IOException(FederLocale.T("Versionskonflikt. Bitte eine Kopie speichern."));
         try { File.Replace(staged,current!,null); }
         catch {
             // A failed replacement must not accumulate duplicate versions.
@@ -153,7 +153,7 @@ partial class FederWindow {
         try{TrimVersions();}catch{}
     }
     internal static void RemoveApp(){
-        if(MessageBox.Show("Feder deinstallieren? Lokale PDF-Versionen bleiben erhalten.","Feder",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+        if(MessageBox.Show(FederLocale.T("Feder deinstallieren? Lokale PDF-Versionen bleiben erhalten."),"Feder",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
         var reg=Registry.CurrentUser;
         foreach(var k in new[]{@"Software\Classes\FederPDF.Document",@"Software\FederPDF\Capabilities",@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FederPDF"})reg.DeleteSubKeyTree(k,false);
         using(var key=reg.OpenSubKey(@"Software\RegisteredApplications",true))key?.DeleteValue("Feder PDF",false);

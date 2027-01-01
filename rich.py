@@ -20,7 +20,7 @@ def frontend(s):
  t=t.replace('return this.hasEditedComment ||', 'return JSON.stringify(serialized.federStyle)!==JSON.stringify(this._initialData.federStyle||[]) || this.hasEditedComment ||')
  t=t.replace('  editorDivPaste(event) {','''  editorDivPaste(event) {
     if(event.clipboardData){event.preventDefault();document.execCommand("insertText",false,event.clipboardData.getData("text/plain"));return;}''')
- t=t.replace('this.editorDiv.className = "internal";', 'this.editorDiv.className = "internal"; this.editorDiv.spellcheck=true; this.editorDiv.lang="de-DE"; this.federApplyWidth();')
+ t=t.replace('this.editorDiv.className = "internal";', 'this.editorDiv.className = "internal"; this.editorDiv.spellcheck=true; this.editorDiv.lang=globalThis.FEDER_LOCALE||"de-DE"; this.federApplyWidth();')
  t=t.replace('  #setEditorDimensions() {', """  federApplyWidth() {
     this.div.classList.toggle("federFixedWidth", !!this.federWidth);
     this.div.style.setProperty("--feder-width", this.federWidth ? this.federWidth + "px" : "");

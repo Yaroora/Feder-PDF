@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.5'
+const FEDER_VERSION='5.10.6'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -22,6 +22,7 @@ window.addEventListener('keydown',e=>{
  if(cmd){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessage('tab:'+cmd)}
 },true)
 import icons from './icons.js'
+import {t as tr,locale as federLocale,init as initFederLocale} from './feder-i18n.js'
 const $=id=>document.getElementById(id), app=window.PDFViewerApplication
 const bar=document.createElement('header')
 bar.id='fed'
@@ -223,7 +224,7 @@ function status(t){
  el.replaceChildren(label)
  if(clean){
   const stamp=document.createElement('time');stamp.dateTime=new Date(lastSaved).toISOString()
-  stamp.textContent=localStorage.federSaveDetail==='date'?date:new Date(lastSaved).toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit'})
+  stamp.textContent=localStorage.federSaveDetail==='date'?date:new Date(lastSaved).toLocaleTimeString(federLocale,{hour:'2-digit',minute:'2-digit'})
   el.append(stamp)
  }
  el.title=label.textContent+'. '+(date?'Zuletzt gespeichert am '+date+'. ':'')+(autosave?'Autospeichern ist aktiviert.':'Autospeichern ist deaktiviert.')
@@ -1302,6 +1303,7 @@ $('prefs').onclick=()=>{
  settings.innerHTML='<div class="head studioHead"><div><h2 id="prefsTitle">Einstellungen</h2><p>Ansicht, Werkzeuge und Speicherung</p></div>'+button('exitPrefs','x','','Schliessen')+'</div>'+
  '<div class="preferencesBody"><nav aria-label="Einstellungsbereiche">'+sections.map(([id,name,icon])=>'<button data-section="'+id+'" aria-controls="pref-'+id+'">'+icons[icon]+name+'</button>').join('')+'</nav><div class="preferencePanels">'+
  '<section id="pref-view"><h3>Ansicht</h3>'+
+ field('locale','Sprache der Oberfläche',[['de','Deutsch'],['en','English'],['fr','Français'],['it','Italiano'],['es','Español']])+'<p>Die Sprache wird nach dem Neustart angewendet.</p>'+
  field('scheme','Farbschema',[['dark','Dunkel'],['light','Hell'],['system','Wie Windows']])+
  field('size','Grösse der Oberfläche',[90,100,110,125,140,160].map(n=>[n,n+' %']))+
  field('workSurface','Hintergrund hinter der PDF',[['neutral','Neutral'],['light','Hellgrau'],['dark','Dunkelgrau']])+
@@ -1330,6 +1332,7 @@ $('prefs').onclick=()=>{
  for(const n of nav)n.onclick=()=>show(n.dataset.section)
  show('view')
  const applyKeys=bindKeys(),auto=$('auto')
+ $('locale').value=globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de'
  for(const [id,value] of Object.entries({scheme:localStorage.federTheme||'dark',size:localStorage.federScale||100,workSurface:localStorage.federCanvas||'neutral',
    toolLabels:localStorage.federToolLabels||'auto',zoomPref:localStorage.startZoom||'',savedInfo:localStorage.federSaveDetail||'short',
    after:localStorage.saveDelay||3,defaultTextColor:preferredColor()}))$(id).value=value
@@ -1339,7 +1342,7 @@ $('prefs').onclick=()=>{
   $('after').disabled=!auto.checked
   const navSave=settings.querySelector('[data-section="save"]')
   navSave.dataset.auto=auto.checked?'an':'aus'
-  navSave.setAttribute('aria-label','Speichern – Autospeichern '+navSave.dataset.auto)
+  navSave.setAttribute('aria-label',tr('Speichern – Autospeichern '+navSave.dataset.auto));navSave.dataset.autoLabel=auto.checked?({en:'ON',fr:'ACTIF',it:'SÌ',es:'SÍ'}[globalThis.FEDER_LANGUAGE]||'AN'):({en:'OFF',fr:'INACTIF',it:'NO',es:'NO'}[globalThis.FEDER_LANGUAGE]||'AUS')
  }
  auto.onchange=syncAuto;syncAuto()
  $('exitPrefs').onclick=()=>settings.close()
@@ -1359,7 +1362,9 @@ $('prefs').onclick=()=>{
   const newColor=$('defaultTextColor').value
   localStorage.textColor=newColor;localStorage.textSize=txtSize=+$('defaultTextSize').value
   if(!focusEditor){txtColor=newColor;$('fontPt').value=txtSize;if(isText()){textParam(11,txtSize);textParam(12,txtColor);syncFormat()}}
+  const chosenLanguage=$('locale').value
   settings.close();appearance();if(previousScale!==localStorage.federScale)scale()
+  if(chosenLanguage!==(globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de')){globalThis.FEDER_LANGUAGE_CHOICE=chosenLanguage;send('language:'+chosenLanguage)}
   autoDue=0;schedule();status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus')
  }
  settings.showModal();send('usage')
@@ -1368,7 +1373,7 @@ $('prefs').onclick=()=>{
 
 function updateUsage(m){
  if(!settings.open)return
- $('usage').textContent='Alle Sicherungen auf diesem PC belegen '+(m.bytes/1048576).toLocaleString('de-CH',{maximumFractionDigits:1})+' MiB.'
+ $('usage').textContent='Alle Sicherungen auf diesem PC belegen '+(m.bytes/1048576).toLocaleString(federLocale,{maximumFractionDigits:1})+' MiB.'
  $('keep').value=m.limits[0];$('mib').value=m.limits[1];$('keep').disabled=$('mib').disabled=false
 }
 let resumeSpot=null,locationTimer
@@ -1872,7 +1877,7 @@ function showSpelling(m){
   document.execCommand('insertText',false,word)
  }]):[['Keine Korrekturvorschläge',()=>{}]]
  menu({getBoundingClientRect:()=>({left:s.x,bottom:s.y})},list)
- for(const b of panel.children)b.onmousedown=e=>e.preventDefault()
+ for(const b of panel.children){if(m.suggestions?.length)b.dataset.federUserContent="1";b.onmousedown=e=>e.preventDefault()}
  spellTarget=null
 }
 window.addEventListener('contextmenu',e=>{
@@ -2510,7 +2515,7 @@ function previewNodes(editors,box){
 
 const traces=[]
 function trace(label,page){
- const row=new Date().toLocaleTimeString('de-DE')+'  '+label+(page?': Seite '+page.dataset.pageNumber+')':'')
+ const row=new Date().toLocaleTimeString(federLocale)+'  '+label+(page?': Seite '+page.dataset.pageNumber+')':'')
  traces.push(row)
  if(traces.length>100)traces.shift()
 }
@@ -2599,5 +2604,5 @@ function markSelected(){
 }
 $('mark').addEventListener('mousedown',e=>{if(e.button===0&&!getSelection().isCollapsed)e.preventDefault()})
 
-function readyTab(){if($('fileInput'))send('ready');else setTimeout(readyTab,20)}
+initFederLocale();function readyTab(){if($('fileInput'))send('ready');else setTimeout(readyTab,20)}
 readyTab()

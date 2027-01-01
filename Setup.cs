@@ -27,7 +27,7 @@ class Setup:Form{
         Application.Run(new Setup());
     }
     Setup(){
-        Text="Feder PDF 5.10.5";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Text="Feder PDF 5.10.6";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;ClientSize=new Size(510,336);Font=new Font("Segoe UI",10);
         BackColor=Color.FromArgb(244,248,246);ForeColor=Color.FromArgb(23,43,41);
@@ -69,13 +69,13 @@ class Setup:Form{
                 try{
                     var current=FileVersionInfo.GetVersionInfo(dest);
                     Version oldVersion;
-                    if(!Version.TryParse(current.FileVersion,out oldVersion)||oldVersion>=new Version(5,10,5,0))throw new IOException("Die installierte Version ist gleich oder neuer.");
+                    if(!Version.TryParse(current.FileVersion,out oldVersion)||oldVersion>=new Version(5,10,6,0))throw new IOException("Die installierte Version ist gleich oder neuer.");
                     using(Stream s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Feder.exe"))
                     using(Stream d=File.Create(temp))s.CopyTo(d);
                     var newVersion=FileVersionInfo.GetVersionInfo(temp).FileVersion;
-                    if(newVersion!="5.10.5.0")throw new IOException("Der Installer enthält eine andere Version.");
+                    if(newVersion!="5.10.6.0")throw new IOException("Der Installer enthält eine andere Version.");
                     File.Replace(temp,dest,backup);swapped=true;
-                    Reg(@"Microsoft\Windows\CurrentVersion\Uninstall\FederPDF","DisplayVersion","5.10.5");
+                    Reg(@"Microsoft\Windows\CurrentVersion\Uninstall\FederPDF","DisplayVersion","5.10.6");
                 }finally{gate.ReleaseMutex();}
             }
         }catch(Exception e){
@@ -111,7 +111,7 @@ class Setup:Form{
             Reg("RegisteredApplications","Feder PDF",@"Software\FederPDF\Capabilities");
             PdfDocumentIcon.Apply(dest);
             string u=@"Microsoft\Windows\CurrentVersion\Uninstall\FederPDF";
-            Reg(u,"DisplayName","Feder PDF");Reg(u,"DisplayVersion","5.10.5");Reg(u,"DisplayIcon",q);Reg(u,"UninstallString",q+" --uninstall");
+            Reg(u,"DisplayName","Feder PDF");Reg(u,"DisplayVersion","5.10.6");Reg(u,"DisplayIcon",q);Reg(u,"UninstallString",q+" --uninstall");
             Shortcut(Environment.SpecialFolder.Programs);if(!update&&desktop.Checked)Shortcut(Environment.SpecialFolder.DesktopDirectory);
             if(!update){Process.Start(dest);if(defaults.Checked)Process.Start("ms-settings:defaultapps");Close();}
         }catch(Exception e){if(update){Environment.ExitCode=1;return;}MessageBox.Show(e.Message,"Installation fehlgeschlagen");install.Enabled=true;install.Text="Erneut versuchen";}

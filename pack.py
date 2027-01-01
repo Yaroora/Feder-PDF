@@ -38,7 +38,7 @@ with zipfile.ZipFile('pdf.zip') as z:
    for key in ['enableSignatureEditor','enableHighlightFloatingButton','enableMerge','enableSplitMerge','enableHWA']:
     s=s.replace('["'+key+'", {\n  value: false','["'+key+'", {\n  value: true')
    s=s.replace('  requestPresentationMode() {','  requestPresentationMode() { return;')
-   s=s.replace('lang: navigator.language || "en-US"','lang: "de-DE"').replace('["enableScripting", {\n  value: true','["enableScripting", {\n  value: false')
+   s=s.replace('lang: navigator.language || "en-US"','lang: globalThis.FEDER_LOCALE || "de-DE"').replace('["enableScripting", {\n  value: true','["enableScripting", {\n  value: false')
    s=s.replace('if (this._hasChanges() && this._annotationStorageModified) {','if (false) {').replace('const file = evt.fileInput.files[0];','''const file = evt.fileInput.files[0];
     if(evt.fileInput instanceof HTMLInputElement)evt.fileInput.value="";
     window.federFile(file);return;''')

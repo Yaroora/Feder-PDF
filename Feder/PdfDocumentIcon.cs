@@ -28,12 +28,12 @@ internal static class PdfDocumentIcon {
         using(var k=Registry.CurrentUser.CreateSubKey(key))k.SetValue("",IconValue(app),RegistryValueKind.String);
     }
     internal static void Apply(string app) {
-        if(!File.Exists(app))throw new InvalidOperationException("Feder PDF ist nicht installiert. Verwende zuerst den Feder-Installer.");
+        if(!File.Exists(app))throw new InvalidOperationException(FederLocale.T("Feder PDF ist nicht installiert. Verwende zuerst den Feder-Installer."));
         var icon=IconPath(app);
         var temp=icon+"."+Guid.NewGuid()+".tmp";
         try {
             using(var resource=Assembly.GetExecutingAssembly().GetManifestResourceStream("FederPdfDocument.ico")) {
-                if(resource==null)throw new IOException("Das PDF-Symbol fehlt im Installationspaket.");
+                if(resource==null)throw new IOException(FederLocale.T("Das PDF-Symbol fehlt im Installationspaket."));
                 using(var dest=File.Create(temp))resource.CopyTo(dest);
             }
             if(File.Exists(icon))File.Replace(temp,icon,null);else File.Move(temp,icon);

@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 internal sealed class TabGroup{
  public Guid Id{get;set;}=Guid.NewGuid();
- public string Name{get;set;}="Gruppe";
+ public string Name{get;set;}=FederLocale.T("Gruppe");
  public int ColorIndex{get;set;}
  public bool Collapsed{get;set;}
  public Color Tint()=>Strip.Palette[Math.Clamp(ColorIndex,0,15)];
@@ -52,7 +52,7 @@ internal sealed class Strip:Control{
   };
   DoubleBuffered=true;Height=U(41);BackColor=bg;
   Font=new Font("Segoe UI",9.8f);AllowDrop=true;
-  AccessibleName="Tabgruppen und Fenster";AccessibleRole=AccessibleRole.PageTabList;
+  AccessibleName=FederLocale.T("Tabgruppen und Fenster");AccessibleRole=AccessibleRole.PageTabList;
  }
  protected override void OnDpiChangedAfterParent(EventArgs e){base.OnDpiChangedAfterParent(e);Height=U(41);Reveal();}
  protected override void Dispose(bool disposing){if(disposing){animation.Dispose();}base.Dispose(disposing);}
@@ -248,7 +248,7 @@ internal sealed class Strip:Control{
  }
  internal void NewGroup(FederWindow t){
   int ordinal=desk.tabs.Where(t=>t.Group!=null).Select(t=>t.Group).Distinct().Count();int color=(10+ordinal*5)%Palette.Length;
-  var g=new TabGroup{Name="Gruppe "+(ordinal+1),ColorIndex=color};
+  var g=new TabGroup{Name=FederLocale.T("Gruppe ")+(ordinal+1),ColorIndex=color};
   desk.PreserveGroup(t);t.Group=g;
   int index=desk.tabs.IndexOf(t);
   if(index>0&&index+1<desk.tabs.Count&&desk.tabs[index-1].Group!=null&&desk.tabs[index-1].Group==desk.tabs[index+1].Group){
@@ -272,15 +272,15 @@ internal sealed class Strip:Control{
   void Add(string text,Action f,Color? color=null){
     var b=menu.Items.Add(text.Replace("&","&&"),null,(_,_)=>f());b.ForeColor=fg;b.Padding=new Padding(10,6,10,6);
   }
-  Add("Neuer Tab    Strg+T",desk.AddBlank);
-  Add("Neue Gruppe    Strg+G",()=>NewGroup(t));
-  if(t.Group!=null){Add("Gruppe bearbeiten",()=>Edit(t.Group,x));Add("Aus Gruppe lösen",()=>desk.Assign(t,null));}
+  Add(FederLocale.T("Neuer Tab    Strg+T"),desk.AddBlank);
+  Add(FederLocale.T("Neue Gruppe    Strg+G"),()=>NewGroup(t));
+  if(t.Group!=null){Add(FederLocale.T("Gruppe bearbeiten"),()=>Edit(t.Group,x));Add(FederLocale.T("Aus Gruppe lösen"),()=>desk.Assign(t,null));}
   foreach(var group in desk.tabs.Select(v=>v.Group).OfType<TabGroup>().Distinct().Where(v=>v!=t.Group)){
-   Add("Zu  "+group.Name,()=>desk.Assign(t,group),group.Tint());
+   Add(FederLocale.T("Zu  ")+group.Name,()=>desk.Assign(t,group),group.Tint());
   }
-  Add("Tab schließen    Strg+W",()=>desk.CloseOne(t));
-  Add("Tab wieder öffnen",()=>desk.Shortcut("reopen"));
-  if(all)foreach(var v in desk.tabs)Add((v==desk.active?"✓  ":"    ")+(Path.GetFileName(v.FilePath)??"Neuer Tab"),()=>desk.SelectTab(v),v.Group?.Tint());
+  Add(FederLocale.T("Tab schließen    Strg+W"),()=>desk.CloseOne(t));
+  Add(FederLocale.T("Tab wieder öffnen"),()=>desk.Shortcut("reopen"));
+  if(all)foreach(var v in desk.tabs)Add((v==desk.active?"✓  ":"    ")+(Path.GetFileName(v.FilePath)??FederLocale.T("Neuer Tab")),()=>desk.SelectTab(v),v.Group?.Tint());
   menu.Show(this,new Point(x,Height));
  }
  internal void Edit(TabGroup g,int x){
@@ -306,9 +306,9 @@ internal sealed class Strip:Control{
    b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=hoverFill;
    b.Click+=(_,_)=>{pop.Close();action();};pop.Controls.Add(b);
   }
-  ActionButton("Neuer Tab in Gruppe",122,()=>{desk.AddBlank();desk.Assign(desk.active!,g);});
-  ActionButton(g.Collapsed?"Gruppe aufklappen":"Gruppe zuklappen",151,()=>Toggle(g));
-  ActionButton("Gruppe auflösen",180,()=>desk.Split(g));
+  ActionButton(FederLocale.T("Neuer Tab in Gruppe"),122,()=>{desk.AddBlank();desk.Assign(desk.active!,g);});
+  ActionButton(g.Collapsed?FederLocale.T("Gruppe aufklappen"):FederLocale.T("Gruppe zuklappen"),151,()=>Toggle(g));
+  ActionButton(FederLocale.T("Gruppe auflösen"),180,()=>desk.Split(g));
   pop.KeyDown+=(_,e)=>{if(e.KeyCode is Keys.Enter or Keys.Escape){e.SuppressKeyPress=true;pop.Close();}};
   pop.Deactivate+=(_,_)=>{if(!pop.IsDisposed&&pop.Visible)pop.BeginInvoke(new Action(()=>{if(!pop.IsDisposed)pop.Close();}));};
   pop.Show(desk);name.Focus();name.SelectAll();
@@ -370,7 +370,7 @@ internal sealed class Strip:Control{
      gr.DrawLines(pen,new[]{new Point(l+U(8),cy-U(8)),new Point(l+U(8),cy-U(3)),new Point(l+U(13),cy-U(3))});
     }
     if(w<U(75)){gr.ResetClip();continue;}
-    TextRenderer.DrawText(gr,Path.GetFileName(t.FilePath)??"Neuer Tab",Font,new Rectangle(x+U(34),U(3),w-U(65),Height-U(3)),fg,TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding|TextFormatFlags.PreserveGraphicsClipping);
+    TextRenderer.DrawText(gr,Path.GetFileName(t.FilePath)??FederLocale.T("Neuer Tab"),Font,new Rectangle(x+U(34),U(3),w-U(65),Height-U(3)),fg,TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding|TextFormatFlags.PreserveGraphicsClipping);
     m=r.Right-U(16);z=U(4);pen.Color=fg;
     if(hot&&hoverClose)Round(new Rectangle(m-U(10),cy-U(10),U(20),U(20)),light?Color.FromArgb(215,223,221):Color.FromArgb(70,80,84),U(5));
     if(t.Changed&&!hot)gr.FillEllipse(Brushes.Aquamarine,m-z,cy-z,2*z,2*z);

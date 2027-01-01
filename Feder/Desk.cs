@@ -73,6 +73,11 @@ internal sealed partial class Desk:Form {
     bool checking,exiting,restoring;
     readonly CancellationTokenSource stop=new();
     [STAThread]static void Main(string[] args){
+        if(args.FirstOrDefault()=="--restart-after"){
+            if(!WaitForRestart(args))return;
+            args=Array.Empty<string>();
+        }
+        FederLocale.Initialize(folder);
         ApplicationConfiguration.Initialize();
         if(args.FirstOrDefault()=="--uninstall"){FederWindow.RemoveApp();return;}
         var files=args.Where(IsPdf).Select(Path.GetFullPath).ToArray();
@@ -84,7 +89,7 @@ internal sealed partial class Desk:Form {
                 using var writer=new StreamWriter(pipe);
                 writer.WriteLine(JsonSerializer.Serialize(files));
                 return;
-            }catch{MessageBox.Show("Das erste Feder-Fenster reagiert noch nicht. Bitte erneut öffnen.","Feder PDF");return;}
+            }catch{MessageBox.Show(FederLocale.T("Das erste Feder-Fenster reagiert noch nicht. Bitte erneut öffnen."),"Feder PDF");return;}
         }
         Application.Run(new Desk(files));
         gate.ReleaseMutex();
@@ -163,13 +168,13 @@ internal sealed partial class Desk:Form {
                 foreach(var t in tabs.ToArray()){
                     if(!await t.CanClose(true)){
                         SelectTab(t);
-                        MessageBox.Show(this,"„"+Path.GetFileName(t.FilePath)+"“ konnte nicht vollständig gespeichert werden. Feder bleibt geöffnet. Prüfe den Speicherort oder speichere eine Kopie.","Speichern fehlgeschlagen");
+                        MessageBox.Show(this,"„"+Path.GetFileName(t.FilePath)+FederLocale.T("“ konnte nicht vollständig gespeichert werden. Feder bleibt geöffnet. Prüfe den Speicherort oder speichere eine Kopie."),FederLocale.T("Speichern fehlgeschlagen"));
                         return;
                     }
                 }
-                if(!Persist()){MessageBox.Show(this,"Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet.");return;}
-                LaunchPendingUpdate();exiting=true;stop.Cancel();Close();
-            }catch(Exception ex){MessageBox.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){pendingUpdate=null;Enabled=true;}}
+                if(!Persist()){MessageBox.Show(this,FederLocale.T("Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet."));return;}
+                if(pendingUpdate!=null)LaunchPendingUpdate();else LaunchLanguageRestart();exiting=true;stop.Cancel();Close();
+            }catch(Exception ex){if(pendingUpdate!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);else MessageBox.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){pendingUpdate=null;restartLanguage=false;Enabled=true;}}
         };
         FormClosed+=(_,_)=>{stop.Cancel();timer.Dispose();};
     }

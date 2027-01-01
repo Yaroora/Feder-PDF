@@ -2,7 +2,7 @@ using System.Text.Json;
 partial class FederWindow{
     async Task Pick(string path){
         var c=view.CoreWebView2;
-        if(!File.Exists(path)){Reply(new{action="notice",text="Datei verschoben oder nicht mehr verfügbar."});return;}
+        if(!File.Exists(path)){Reply(new{action="notice",text=FederLocale.T("Datei verschoben oder nicht mehr verfügbar.")});return;}
         using var doc=JsonDocument.Parse(await c.CallDevToolsProtocolMethodAsync("DOM.getDocument","{}"));
         int nodeId=doc.RootElement.GetProperty("root").GetProperty("nodeId").GetInt32();
         using var el=JsonDocument.Parse(await c.CallDevToolsProtocolMethodAsync("DOM.querySelector",JsonSerializer.Serialize(new{nodeId,selector="#fileInput"})));

@@ -9,5 +9,5 @@ if(Test-Path $sdk){$dotnet=$sdk}elseif($dotnet){$dotnet=$dotnet.Source}else{thro
 & $dotnet publish "$PSScriptRoot\Feder" -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:ContinuousIntegrationBuild=true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o "$PSScriptRoot\dist"
 if($LASTEXITCODE){throw 'Build'}
 $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc '/nologo' '/target:winexe' '/platform:x64' "/win32icon:$PSScriptRoot\Feder\feder.ico" "/resource:$PSScriptRoot\dist\Feder.exe,Feder.exe" "/resource:$PSScriptRoot\Feder\pdf-document.ico,FederPdfDocument.ico" "/out:$PSScriptRoot\Feder_PDF_Setup_5.10.5.exe" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Feder\PdfDocumentIcon.cs"
+& $csc '/nologo' '/target:winexe' '/platform:x64' "/win32icon:$PSScriptRoot\Feder\feder.ico" "/resource:$PSScriptRoot\dist\Feder.exe,Feder.exe" "/resource:$PSScriptRoot\Feder\pdf-document.ico,FederPdfDocument.ico" "/out:$PSScriptRoot\Feder_PDF_Setup_5.10.6.exe" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Feder\PdfDocumentIcon.cs"
 if($LASTEXITCODE){throw 'Setup'}
