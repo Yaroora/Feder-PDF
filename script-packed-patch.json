@@ -1,0 +1,61 @@
+[
+  {
+    "file": "web/feder.js",
+    "new": "+button('strikeThrough','strikethrough','','Durchstreichen')+'<button id=\"superscript\" title=\"Hochgestellt\" aria-label=\"Hochgestellt\" aria-pressed=\"false\">x²</button><button id=\"subscript\" title=\"Tiefgestellt\" aria-label=\"Tiefgestellt\" aria-pressed=\"false\">x₂</button>'+",
+    "old": "+button('strikeThrough','strikethrough','','Durchstreichen')+"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "for(const cmd of ['bold','italic','underline','strikeThrough','superscript','subscript'])$(cmd).onclick=()=>{",
+    "old": "for(const cmd of ['bold','italic','underline','strikeThrough'])$(cmd).onclick=()=>{"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "for(const cmd of ['bold','italic','underline','strikeThrough','superscript','subscript'])$(cmd).classList.toggle('on',document.queryCommandState(cmd))",
+    "old": "for(const cmd of ['bold','italic','underline','strikeThrough'])$(cmd).classList.toggle('on',document.queryCommandState(cmd))"
+  },
+  {
+    "file": "web/feder.js",
+    "new": " document.execCommand(cmd);changed();syncScriptStates()",
+    "old": " document.execCommand(cmd);changed()"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "function syncScriptStates(){\n for(const cmd of ['superscript','subscript']){\n  const on=document.queryCommandState(cmd)\n  $(cmd).classList.toggle('on',on);$(cmd).setAttribute('aria-pressed',String(on))\n }\n}\ndocument.addEventListener('selectionchange',()=>{",
+    "old": "document.addEventListener('selectionchange',()=>{"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "$(cmd).classList.toggle('on',document.queryCommandState(cmd))\n syncScriptStates()\n})",
+    "old": "$(cmd).classList.toggle('on',document.queryCommandState(cmd))\n})"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "   if(css.textDecorationLine.includes('line-through'))flags|=4\n   if(!(flags&0x60000000)){\n    if(p.tagName==='SUP'||css.verticalAlign==='super')flags|=0x20000000\n    else if(p.tagName==='SUB'||css.verticalAlign==='sub')flags|=0x40000000\n   }",
+    "old": "   if(css.textDecorationLine.includes('line-through'))flags|=4"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "((bits>>>5)&0xffffff).toString(16)",
+    "old": "(bits>>>5).toString(16)"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "   if(bits&0x60000000){\n    const child=document.createElement(bits&0x20000000?'sup':'sub');parent.append(child);parent=child\n   }\n   parent.append(document.createTextNode(line.slice(pos,pos+n)));pos+=n;k+=n",
+    "old": "   parent.append(document.createTextNode(line.slice(pos,pos+n)));pos+=n;k+=n"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "for(const b of format.querySelectorAll('button.on')){b.classList.remove('on');if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed','false')}",
+    "old": "for(const b of format.querySelectorAll('button.on'))b.classList.remove('on')"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "new": "const bits=flags&0x6000000f;",
+    "old": "const bits=flags&15;"
+  },
+  {
+    "file": "web/feder.css",
+    "append": "/* Superscripts/subscripts use the same metrics as PDF appearance streams. */\n.annotationEditorLayer .freeTextEditor .internal :is(sup,sub),\n.annotationLayer .annotationContent.freetext.federWrap :is(sup,sub){font-size:75%;line-height:0;position:relative}\n.annotationEditorLayer .freeTextEditor .internal sup,.annotationLayer .annotationContent.freetext.federWrap sup{vertical-align:super}\n.annotationEditorLayer .freeTextEditor .internal sub,.annotationLayer .annotationContent.freetext.federWrap sub{vertical-align:sub}\n#format :is(#superscript,#subscript){min-width:26px;font-family:\"Segoe UI\",sans-serif;font-size:15px}"
+  }
+]

@@ -1,0 +1,5 @@
+{
+  "new": "$('pageNumber').addEventListener('change',()=>{\n if(document.activeElement===$('pageNumber'))viewer.focus({preventScroll:true})\n})\n// Explicitly commit keyboard page entry; change alone can wait for focus loss.\n$('pageNumber').addEventListener('keydown',e=>{\n if(e.key==='Enter'){e.preventDefault();viewer.focus({preventScroll:true})}\n})",
+  "old": "$('pageNumber').addEventListener('change',()=>{\n if(document.activeElement===$('pageNumber'))viewer.focus({preventScroll:true})\n})",
+  "file": "web/feder.js"
+}

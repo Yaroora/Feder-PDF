@@ -1,0 +1,12 @@
+[
+  {
+    "file": "web/feder.js",
+    "old": "window.addEventListener('blur',()=>{moveGuide=null})\nfunction clearGuide(){\n guide?.remove();guide=null;straight?.line.remove();straight=moveGuide=null;state()\n}",
+    "new": "function cancelRulerGesture(){\n moveGuide=null;straight?.line.remove();straight=null\n}\nwindow.addEventListener('blur',cancelRulerGesture)\nwindow.addEventListener('lostpointercapture',e=>{\n if(moveGuide?.id===e.pointerId||straight?.id===e.pointerId)cancelRulerGesture()\n},true)\nfunction clearGuide(){\n guide?.remove();guide=null;cancelRulerGesture();state()\n}"
+  },
+  {
+    "file": "web/feder.js",
+    "old": " const done=event!=='pointermove'\n if(moveGuide?.id===e.pointerId&&guide){",
+    "new": " const done=event!=='pointermove'\n if(!done&&!e.buttons&&(moveGuide?.id===e.pointerId||straight?.id===e.pointerId)){cancelRulerGesture();return}\n if(moveGuide?.id===e.pointerId&&guide){"
+  }
+]

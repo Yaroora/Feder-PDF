@@ -1,0 +1,12 @@
+[
+  {
+    "file": "web/studio.css",
+    "new": "#fed #status time {color:var(--f-muted);font:inherit;font-variant-numeric:tabular-nums}\n#fed #status>span,#fed #status>time {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    "old": "#fed #status time {color:var(--f-muted);font:inherit;font-variant-numeric:tabular-nums}"
+  },
+  {
+    "file": "web/feder.js",
+    "new": "el.title=label.textContent+'. '+(date?'Zuletzt gespeichert am '+date+'. ':'')+(autosave?'Autospeichern ist aktiviert.':'Autospeichern ist deaktiviert.')",
+    "old": "el.title=(date?'Zuletzt gespeichert am '+date+'. ':'')+(autosave?'Autospeichern ist aktiviert.':'Autospeichern ist deaktiviert.')"
+  }
+]

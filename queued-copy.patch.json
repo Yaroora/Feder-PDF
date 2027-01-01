@@ -1,0 +1,34 @@
+{
+  "file": "web/feder.js",
+  "entries": [
+    {
+      "old": "delay,again=false,closing=false,blobFile",
+      "new": "delay,again=false,queuedCopy=false,closing=false,blobFile"
+    },
+    {
+      "old": "closing=false;again=false;status('Fehler');tell(message);clearTimeout(delay)}",
+      "new": "closing=false;again=false;queuedCopy=false;status('Fehler');tell(message);clearTimeout(delay)}"
+    },
+    {
+      "old": "async function save(close=false,copy=false,live=false){",
+      "new": "// Save Copy has its own queued intent. Never turn a copy request into an original write.\nfunction drainSaveRequests(){\n if(again||closing&&dirty){again=false;void save();return}\n if(queuedCopy){queuedCopy=false;void save(false,true);return}\n if(closing){closing=false;send('close');return}\n schedule()\n}\nasync function save(close=false,copy=false,live=false){"
+    },
+    {
+      "old": "if(!copy&&!window.federDirty(!live)&&!busy){status('Gespeichert');savedFeedback();if(close===true)send('close');return}",
+      "new": "if(!copy&&!window.federDirty(!live)&&!busy){closing||=close===true;status('Gespeichert');savedFeedback();drainSaveRequests();return}"
+    },
+    {
+      "old": "if(busy){again=true;return}",
+      "new": "if(busy){if(copy)queuedCopy=true;else again=true;return}"
+    },
+    {
+      "old": "schedule();return\n  }\n  job={at,bytes,offset:0};send('begin')",
+      "new": "drainSaveRequests();return\n  }\n  job={at,bytes,offset:0};send('begin')"
+    },
+    {
+      "old": "if(again||closing&&dirty){again=false;save()}else if(closing)send('close');else schedule()",
+      "new": "drainSaveRequests()"
+    }
+  ],
+  "after": "F8DE231CF4D0BC25241B1CB18E9AF7C25F6CD0DFD1F4811A9D1CD56AB02D9B07"
+}

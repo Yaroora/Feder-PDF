@@ -1,0 +1,19 @@
+# Build / test outputs
+Feder/bin/
+Feder/obj/
+dist*/
+qa-*/
+test-state/
+*.exe
+*.log
+*.pdf
+__pycache__/
+# Generated vendor assets from archive
+build/
+web/cmaps/
+web/iccs/
+web/locale/
+web/standard_fonts/
+web/wasm/
+web/images/
+web/viewer.*

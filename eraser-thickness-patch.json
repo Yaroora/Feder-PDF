@@ -1,0 +1,5 @@
+{
+  "file": "web/feder.js",
+  "new": "const stroke=ed.editorType==='ink'?parseFloat(getComputedStyle(path).strokeWidth):0\n    ctx.lineWidth=Math.max(14,Number.isFinite(stroke)?stroke+2:14);ctx.lineCap='round';ctx.lineJoin='round'",
+  "old": "ctx.lineWidth=14;ctx.lineCap='round';ctx.lineJoin='round'"
+}

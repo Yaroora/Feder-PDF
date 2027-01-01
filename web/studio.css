@@ -1,0 +1,251 @@
+/* Feder Studio: a single desktop palette, separate from PDF content. */
+@media screen {
+:root {
+ color-scheme:dark;
+ --f-bg:#161e23; --f-top:#182226; --f-surface:#202a2e; --f-raised:#263237;
+ --f-field:#192327; --f-hover:#2d3b40; --f-line:#36464b; --f-line-strong:#586e72;
+ --f-text:#eef5f3; --f-muted:#acbebb; --f-accent:#99e3c9; --f-accent-over:#b6f2de;
+ --f-on:#122e28; --f-selected:#294941; --f-canvas:#141b1f;
+ --f-error:#ffb7ac; --f-warn:#f1d096; --f-overlay:#0b1117ad;
+ --f-radius:7px; --f-panel-radius:12px; --f-shadow:0 12px 36px #080e1366;
+ --f-font:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+}
+:root[data-skin=light] {
+ color-scheme:light;
+ --f-bg:#e9efed; --f-top:#f4f8f6; --f-surface:#fff; --f-raised:#f1f6f4;
+ --f-field:#f6f9f8; --f-hover:#e6efeb; --f-line:#d1dfd9; --f-line-strong:#7c9892;
+ --f-text:#172b29; --f-muted:#506862; --f-accent:#166955; --f-accent-over:#115846;
+ --f-on:#fff; --f-selected:#d4ece3; --f-canvas:#dce5e2;
+ --f-error:#a4342e; --f-warn:#795422; --f-overlay:#152f3c68;
+ --f-shadow:0 12px 36px #15372a20;
+}
+:root[data-paper-desk=light]{--f-canvas:#dbe1e3}
+:root[data-paper-desk=dark]{--f-canvas:#12181c}
+
+body {
+ font-family:var(--f-font);background:var(--f-bg);
+ --main-color:var(--f-text);--body-bg-color:var(--f-canvas);
+ --toolbar-bg-color:var(--f-top);--toolbar-border-color:var(--f-line);
+ --toolbar-icon-bg-color:var(--f-muted);--toolbar-icon-hover-bg-color:var(--f-text);
+ --toolbar-icon-opacity:1;--field-color:var(--f-text);--field-bg-color:var(--f-field);
+ --field-border-color:var(--f-line-strong);--doorhanger-bg-color:var(--f-surface);
+ --doorhanger-border-color:var(--f-line);--doorhanger-hover-color:var(--f-text);
+ --doorhanger-separator-color:var(--f-line);--separator-color:var(--f-line);
+ --text-primary-color:var(--f-text);--text-secondary-color:var(--f-muted);
+ --background-color-box:var(--f-surface);--background-color-canvas:var(--f-bg);
+ --button-background-color:var(--f-raised);--button-background-color-hover:var(--f-hover);
+ --button-text-color:var(--f-text);--button-text-color-hover:var(--f-text);
+ --button-background-color-primary:var(--f-accent);--button-text-color-primary:var(--f-on);
+ --button-background-color-primary-hover:var(--f-accent-over);
+ --border-color-interactive:var(--f-line-strong);--color-accent-primary:var(--f-accent);
+ --color-accent-primary-hover:var(--f-accent-over);--link-color:var(--f-accent);
+}
+#viewerContainer,#federLoad {background:var(--f-canvas)}
+#federLoad {color:var(--f-text);font-family:var(--f-font)}
+#federLoad::before {border-color:var(--f-line-strong);border-top-color:var(--f-accent)}
+#mainContainer,#viewerContainer,.preferencePanels,dialog,#tools{scrollbar-width:thin;scrollbar-color:var(--f-line-strong) transparent}
+#viewerContainer .page {color-scheme:light}
+#fed {background:var(--f-top);color:var(--f-text);border-bottom:1px solid var(--f-line);padding:0 12px;gap:3px;font:600 13px var(--f-font);scrollbar-width:none}
+#fed strong {font:700 18px var(--f-font);letter-spacing:-.42px;gap:6px;margin-right:10px}
+#fed strong svg {width:22px;height:22px}
+#fed strong svg path:first-child {fill:var(--f-accent)}
+#fed strong svg path:nth-child(2) {stroke:var(--f-top)}
+#fed strong svg circle {fill:var(--f-top)}
+#fed i {height:18px;border-color:var(--f-line);margin:0 5px}
+#fed button,#format button,#shapeBar button {
+ color:var(--f-muted);font:600 13px var(--f-font);border-radius:var(--f-radius);
+}
+#fed button {height:34px;min-width:32px;padding:0 8px}
+#fed button:not(:disabled):hover,#format button:not(.textdot):hover,#shapeBar button:not(.shapeDot):hover {background:var(--f-hover);color:var(--f-text)}
+#fed button[aria-pressed=true],#fed #mouse[aria-pressed=true],#format button.on:not(.textdot),#shapeBar button.on:not(.shapeDot) {background:var(--f-selected);color:var(--f-accent)}
+#fed button[aria-pressed=true]:hover,#fed #mouse[aria-pressed=true]:hover {background:var(--f-selected);color:var(--f-accent-over)}
+#fed #write,#fed #write.savedNow {background:var(--f-accent);color:var(--f-on);min-width:34px;margin-left:5px;padding:0 10px}
+#fed #write:not(:disabled):hover {background:var(--f-accent-over);color:var(--f-on)}
+#fed #palette b {border-color:var(--f-line-strong);width:15px;height:15px}
+body:not(.start) #fed #status {display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;margin:0 7px 0 4px;text-align:left;font:500 12px var(--f-font);color:var(--f-muted)}
+#fed #status time {color:var(--f-muted);font:inherit;font-variant-numeric:tabular-nums}
+#fed #status>span,#fed #status>time {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fed #status[data-state=saved]>span {color:var(--f-accent)}
+#fed #status[data-state=dirty]>span {color:var(--f-warn)}
+#fed #status[data-state=error]>span {color:var(--f-error)}
+:root[data-save-detail=status] #fed #status time{display:none}
+:root[data-tools=icons] #fed button span{display:none}
+:root[data-tools=icons] #fed #write{padding-inline:8px}
+@media(max-width:1030px){body:not(.start) #fed #status time{display:none}}
+@media(max-width:790px){body:not(.start) #fed #status{display:none}#fed{padding-inline:8px}#fed button{min-width:31px;padding-inline:6px}}
+@media(max-width:650px){#fed strong{display:none}#fed i{margin:0 2px}#fed{gap:2px}#fed button{min-width:30px;padding-inline:5px}}
+#toolbarContainer {background:var(--f-top);box-shadow:none;border-bottom:1px solid var(--f-line)}
+#toolbarViewer {padding-inline:8px}
+#outerContainer #toolbarViewer .toolbarHorizontalGroup:has(> #printButton){display:flex!important}
+#toolbarContainer .toolbarButton,#toolbarContainer select,#toolbarContainer input {border-radius:5px}
+#toolbarContainer .toolbarButton:not(:disabled):hover {background-color:var(--f-hover)}
+#toolbarContainer .toolbarButton.toggled,#toolbarContainer .toolbarButton[aria-expanded=true]{background-color:var(--f-selected)}
+#toolbarContainer .toolbarButton::before {background-color:var(--f-muted)}
+#toolbarContainer .splitToolbarButtonSeparator,#toolbarContainer .verticalToolbarSeparator{border-color:var(--f-line);background-color:var(--f-line)}
+#numPages {color:var(--f-muted);font:600 12px var(--f-font);font-variant-numeric:tabular-nums}
+#toolbarContainer input,#toolbarContainer select {background-color:var(--f-field);color:var(--f-text);font-family:var(--f-font)}
+#toolbarContainer input{border-color:var(--f-line-strong)}
+#scaleSelectContainer {background-color:var(--f-field);border:1px solid var(--f-line);border-radius:var(--f-radius)}
+#viewsManager {
+ --sidebar-backdrop-filter:none;--sidebar-bg-color:var(--f-surface);--views-text-color:var(--f-text);
+ --header-bg:var(--f-top);--status-actions-bg:var(--f-raised);--button-focus-outline-color:var(--f-accent);
+ --image-border-width:3px;--image-border-color:var(--f-line);--image-hover-border-color:var(--f-line-strong);
+ --image-current-border-color:var(--f-accent);--image-current-page-number-fg:var(--f-on);
+ --image-page-number-bg:var(--f-raised);--image-dragging-placeholder-bg:var(--f-selected);
+ --multiple-dragging-text-color:var(--f-on);font-family:var(--f-font)
+}
+#toolbarContainer #findbar {padding:4px;background:var(--f-surface);border:1px solid var(--f-line);max-width:min(840px,calc(100vw - 80px))}
+#findbar .toggleButton{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#findbar .toggleButton input[type=checkbox]{appearance:auto;position:static;opacity:1;width:13px;height:13px;margin:0 3px 0 2px;accent-color:var(--f-accent)}
+#findbar .toggleButton label{font:12px var(--f-font);padding:0}
+#findbar .toggleButton label::before,#findbar .toggleButton label::after{display:none}
+#findbar #findResultsCount{background:var(--f-raised);color:var(--f-muted);border-radius:4px}
+@media(max-width:620px){#toolbarContainer #findbar{left:0;min-width:0;max-width:calc(100vw - 70px)}#findbar #findInputContainer #findInput{width:150px}}
+#viewsManager .sidebar,#viewsManagerSidebar,.viewsManagerSidebar {--sidebar-bg-color:var(--f-surface);--sidebar-border-color:var(--f-line)}
+#findbar,.editorParamsToolbar,.menuContainer {--doorhanger-bg-color:var(--f-surface)}
+#toolbarContainer #findbar,.editorParamsToolbar:not(.hidden){border-radius:var(--f-radius);box-shadow:var(--f-shadow)}
+
+#format,#shapeBar:not([hidden]) {background:var(--f-top);color:var(--f-muted);border-bottom:1px solid var(--f-line);box-shadow:none;padding-inline:8px;scrollbar-width:none;animation:none}
+#format small,#shapeBar label,#shapeBar output{font-family:var(--f-font);color:var(--f-muted)}
+#format input,#shapeBar input.numWidth,#tools input.numWidth,#tools select{background:var(--f-field);color:var(--f-text);border:1px solid var(--f-line-strong);font-family:var(--f-font)}
+#format button.textdot,#shapeBar button.shapeDot,#tools #swatches button{box-shadow:inset 0 0 0 1px var(--f-line-strong)}
+#format button.textdot:is(.on,:hover),#shapeBar button.shapeDot:is(.on,:hover),#tools #swatches button:is(.picked,:hover){outline-color:var(--f-accent)}
+#tools,#cutbar,#notice,#editorUndoBar,.fmodal,dialog:not(.fmodal):not(#printDesk) {
+ background:var(--f-surface);color:var(--f-text);border:1px solid var(--f-line);
+ border-radius:var(--f-panel-radius);box-shadow:var(--f-shadow);font-family:var(--f-font);
+}
+#tools h3{font:650 15px var(--f-font)}#tools p{color:var(--f-muted);line-height:1.4;font-family:var(--f-font)}
+#tools button:not([style]),#cutbar button,.fmodal button,#printDesk button {background:var(--f-raised);color:var(--f-text);font:600 13px var(--f-font);border-radius:var(--f-radius)}
+#tools button:not([style]):hover,#cutbar button:hover,.fmodal button:hover,#printDesk button:hover:enabled {background:var(--f-hover);color:var(--f-text)}
+#tools:has(#swatches) label{border-color:var(--f-line)}
+#tools .historyRow{justify-content:space-between;padding-inline:9px;font-variant-numeric:tabular-nums}
+#tools .historyRow small{color:var(--f-muted);white-space:nowrap}
+#cutbar #accept,#editorUndoBar #editorUndoBarUndoButton,.fmodal .solid,#printDesk #pdGo {background:var(--f-accent);color:var(--f-on)}
+#cutbar #accept:hover:enabled,.fmodal .solid:hover:enabled,#printDesk #pdGo:hover:enabled {background:var(--f-accent-over);color:var(--f-on)}
+#editorUndoBar {--message-bar-bg-color:var(--f-surface);--message-bar-icon-color:var(--f-accent);--message-bar-fg-color:var(--f-text)}
+#guide{background:color-mix(in srgb,var(--f-surface) 88%,transparent);color:var(--f-text);border:1px solid var(--f-line-strong);border-radius:var(--f-radius)}
+#guide::before{background:repeating-linear-gradient(90deg,var(--f-text) 0 1px,transparent 1px 40px),repeating-linear-gradient(90deg,var(--f-muted) 0 1px,transparent 1px 8px) left top/100% 9px no-repeat}
+#guide button{background:var(--f-raised);color:var(--f-text)}
+body.start #welcome {background:var(--f-bg);color:var(--f-text)}
+#landing svg{width:55px;height:55px;color:var(--f-accent)}
+#welcome h1{font:650 34px var(--f-font);letter-spacing:-1px;margin:16px 0 5px}
+#welcome p{color:var(--f-muted);font:14px/1.5 var(--f-font);margin-bottom:24px}
+#landing #landingOpen{background:var(--f-accent);color:var(--f-on);font:650 14px var(--f-font);height:40px;border-radius:var(--f-radius);padding-inline:16px}
+#landing #landingOpen:hover{background:var(--f-accent-over)}
+#landing kbd{font:inherit;font-size:11px;margin-left:5px;border-color:currentColor;opacity:.75}
+
+dialog::backdrop,dialog#settings::backdrop,#printDesk::backdrop,dialog.fmodal::backdrop{background:var(--f-overlay)}
+.fmodal h2,#printDesk h2{color:var(--f-text);font:650 21px/1.25 var(--f-font);letter-spacing:-.28px;margin:0}
+.fmodal h3{font:650 16px var(--f-font);border-color:var(--f-line)}
+.fmodal p,#printDesk p{color:var(--f-muted);font:13px/1.45 var(--f-font)}
+.fmodal label{font-family:var(--f-font)}
+.fmodal :is(select,input:not([type=checkbox])),#printDesk #pdRange {
+ background:var(--f-field);color:var(--f-text);border:1px solid var(--f-line-strong);
+ border-radius:var(--f-radius);font:14px var(--f-font);padding:7px 9px;
+}
+.fmodal input[type=checkbox],#printDesk input,#tools input,#shapeBar input{accent-color:var(--f-accent)}
+.fmodal input:disabled,.fmodal select:disabled{opacity:.58}
+.fmodal .head button,#printDesk .head button{background:transparent;color:var(--f-muted);padding:7px}
+#settings,#printDesk {
+ padding:0;box-sizing:border-box;max-width:calc(100vw - 24px);max-height:calc(100vh - 26px);
+ overflow:hidden;color-scheme:inherit;color:var(--f-text);background:var(--f-surface);
+ border:1px solid var(--f-line);border-radius:var(--f-panel-radius);box-shadow:var(--f-shadow);
+ font:14px var(--f-font);
+}
+#settings {width:710px;height:540px}
+#settings[open],#printDesk[open] {display:flex;flex-direction:column}
+#settings .studioHead,#printDesk .studioHead{
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:12px;
+ padding:15px 19px;border-bottom:1px solid var(--f-line);flex:none;
+}
+.studioHead>div{min-width:0}
+#settings .studioHead p,#printDesk .studioHead p{margin:4px 0 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.preferencesBody {display:grid;grid-template-columns:169px minmax(0,1fr);flex:1;min-height:0}
+.preferencesBody nav{padding:12px 9px;min-height:0;overflow:auto;background:var(--f-top);border-right:1px solid var(--f-line)}
+.preferencesBody nav button {width:100%;justify-content:flex-start;gap:9px;text-align:left;padding:9px;color:var(--f-muted);background:transparent;white-space:nowrap}
+.preferencesBody nav button[aria-current=true]{background:var(--f-selected);color:var(--f-accent)}
+.preferencePanels{overflow:auto;min-height:0;padding:18px 22px 20px;scrollbar-gutter:stable}
+#pref-view {display:grid;grid-template-columns:1fr 1fr;gap:2px 15px}
+#pref-view h3{grid-column:1/-1}
+#settings .preferencePanels h3{padding-top:14px;margin:18px 0 8px}
+#settings .preferencePanels h3:first-child{padding-top:0;margin:0 0 12px;border:0}
+#settings .preferencePanels label{line-height:1.35;margin:10px 0}
+#settings .preferencePanels label.check{display:flex;align-items:center;gap:5px}
+#settings footer{
+ margin:0;padding:11px 16px;background:var(--f-top);border-top:1px solid var(--f-line);
+ flex:none;color:var(--f-muted);font:12px var(--f-font);
+}
+#settings footer>div{display:flex;gap:7px;margin-left:auto}
+#settings .keyActions{gap:6px;flex-wrap:wrap}
+#settings #keyGrid{gap:3px 16px}
+#settings #keyGrid label{margin:0}
+#settings #keyGrid input:focus{background:var(--f-hover);outline-color:var(--f-accent)}
+#settings #keyWarning,#printDesk #pdRange[aria-invalid=true]{color:var(--f-error)}
+#settings kbd{border:1px solid var(--f-line-strong);border-radius:4px;padding:1px 3px;font:inherit}
+#diagnostics pre{color:var(--f-text);background:var(--f-field);border:1px solid var(--f-line)}
+
+#printDesk{width:900px;height:655px}
+#printDesk .printBody {display:grid;grid-template-columns:minmax(240px,31%) 1fr;flex:1;min-height:0}
+#printDesk section,#printDesk article {padding:16px 18px}
+#printDesk article{background:var(--f-canvas);border-left:1px solid var(--f-line);color:var(--f-text);gap:12px}
+#printDesk fieldset {margin:0;min-width:0}
+#printDesk label {height:34px;border-radius:var(--f-radius);padding-inline:6px;color:var(--f-text)}
+#printDesk label:hover {background:var(--f-hover)}
+#printDesk label:has(input:checked){background:var(--f-selected)}
+#printDesk input[type=radio]{margin:0}
+#printDesk #pdRange[hidden]{display:none}
+#printDesk #pdRange[aria-invalid=true]{border-color:var(--f-error)}
+#printDesk #pdCount{color:var(--f-muted);font-weight:550}
+#printDesk #pdGo{margin-top:8px;padding:10px}
+#printDesk nav{background:var(--f-surface);border:1px solid var(--f-line);color:var(--f-text);border-radius:var(--f-radius);font:600 12px var(--f-font);padding:3px;gap:8px;white-space:nowrap}
+#printDesk nav button{background:transparent}
+#pdPaper canvas{box-shadow:0 3px 12px #0004}
+@media(max-width:555px) {
+ .preferencesBody{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+ .preferencesBody nav{display:flex;gap:4px;overflow:auto;border-right:none;border-bottom:1px solid var(--f-line);padding:5px 6px}
+ .preferencesBody nav button{width:auto;flex:0 0 auto;font-size:12px;padding:6px;gap:4px}
+ .preferencesBody nav button svg{width:14px;height:14px}
+ .preferencePanels{padding:13px}
+ #settings footer{padding:7px;gap:5px}#settings footer>span{display:none}
+ #settings #keyGrid,#pref-view{grid-template-columns:1fr}
+ #printDesk .printBody{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(190px,1fr) minmax(135px,.65fr)}
+ #printDesk article{border-left:none;border-top:1px solid var(--f-line)}
+ #printDesk section,#printDesk article{padding:10px}
+}
+:where(#fed,#format,#shapeBar,#tools,#cutbar,#welcome,#toolbarContainer,dialog) :is(button,input,select):focus-visible {
+ outline:2px solid var(--f-accent);outline-offset:-2px;
+}
+@media(forced-colors:active) {
+ :is(#fed,#format,#shapeBar,#tools,#cutbar,#welcome,#toolbarContainer,dialog) :is(button,input,select):focus-visible{outline-color:Highlight}
+ #fed button[aria-pressed=true],.preferencesBody nav button[aria-current=true]{outline:1px solid Highlight}
+}
+}
+@media print{#printDesk{display:none!important}}
+
+
+@media screen {
+ /* In ink mode, existing annotations are paint, not mouse targets. */
+ body.inking .page .annotationEditorLayer :is(.freeTextEditor,.inkEditor,.highlightEditor,.stampEditor,.signatureEditor),
+ body.inking .page .annotationEditorLayer :is(.freeTextEditor,.inkEditor,.highlightEditor,.stampEditor,.signatureEditor) * {
+  pointer-events:none!important;
+ }
+ #guide {z-index:220000}
+}
+
+/* 5.9: discoverable autosave and neutral hover feedback. */
+#settings .preferencesBody nav button[data-section="save"]::after{content:attr(data-auto);margin-left:auto;font-size:11px;font-weight:650;color:var(--f-muted);text-transform:uppercase}
+#settings .autoSetting{border:1px solid var(--f-line);padding:12px;border-radius:8px;gap:12px!important;background:var(--f-surface)}
+#settings .autoSetting:hover{background:var(--f-hover)}
+#settings .autoSetting span{display:grid;gap:4px;flex:1}
+#settings .autoSetting input{accent-color:var(--f-accent);width:20px;height:20px;flex:none}
+#settings .autoSetting small{font-size:12px;color:var(--f-muted)}
+#toolbarContainer :is(select,.toolbarButton):not(:disabled):hover,#format input:not(:disabled):hover{background-color:var(--f-hover)}
+
+/* Keep primary actions reachable when high UI scaling narrows the viewport. */
+@media screen and (max-width:650px) {
+ #fed {overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--f-line-strong) var(--f-top)}
+ #fed .space {min-width:0}
+ #fed #prefs {position:sticky;right:46px;z-index:3;background:var(--f-top)}
+ #fed #prefs:hover {background:var(--f-hover)}
+ #fed #write {position:sticky;right:0;z-index:4;box-shadow:8px 0 0 var(--f-top)}
+}

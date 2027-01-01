@@ -1,0 +1,107 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #extractedSignatureData = null;",
+    "new": "  #extractedSignatureData = null;\n  #federImageRequest = 0;\n  #federAddTicket = 0;\n  #federAdding = false;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      case \"image\":\n        this.#imagePlaceholder.hidden = false;\n        this.#imagePath?.remove();\n        this.#imagePath = null;\n        break;",
+    "new": "      case \"image\":\n        this.#federImageRequest++;\n        this.#extractedSignatureData = null;\n        this.#imagePicker.value = \"\";\n        this.#dialog.classList.remove(\"waiting\");\n        this.#imagePlaceholder.hidden = false;\n        this.#imagePath?.remove();\n        this.#imagePath = null;\n        break;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.#errorBar.hidden = true;\n    const reset = !name;",
+    "new": "    this.#errorBar.hidden = true;\n    this.#dialog.classList.remove(\"waiting\");\n    const reset = !name;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.#disableButtons(this.#typeInput.value);",
+    "new": "    this.#disableButtons(this.#typeInput.value.trim());"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.#disableButtons(value);\n    }, options);\n    this.#description.addEventListener(\"input\", () => {\n      this.#hasDescriptionChanged = this.#typeInput.value !== this.#description.value;",
+    "new": "      this.#disableButtons(value.trim());\n    }, options);\n    this.#description.addEventListener(\"input\", () => {\n      this.#hasDescriptionChanged = this.#typeInput.value !== this.#description.value;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    let currentPointerId = NaN;\n    const drawCallback = e => {\n      const {\n        pointerId\n      } = e;\n      if (!isNaN(currentPointerId) && currentPointerId !== pointerId) {",
+    "new": "    let currentPointerId = NaN;\n    const drawCallback = e => {\n      if(e.button!==0||!e.isPrimary)return;\n      const {\n        pointerId\n      } = e;\n      if (!isNaN(currentPointerId)) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.#drawSVG.setPointerCapture(pointerId);\n      const {\n        width: drawWidth,",
+    "new": "      this.#drawSVG.setPointerCapture(pointerId);\n      const previousPath=this.#drawPathString;\n      const {\n        width: drawWidth,"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "          this.#l10n.get(SignatureManager.#l10nDescription.signature).then(description => {\n            this.#tabsToAltText.get(\"draw\").default = description;",
+    "new": "          this.#l10n.get(SignatureManager.#l10nDescription.signature).then(description => {\n            if(signal.aborted||!this.#dialog.open||this.#currentTab!==\"draw\"||!this.#drawCurves)return;\n            this.#tabsToAltText.get(\"draw\").default = description;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.#drawSVG.addEventListener(\"pointermove\", evt => {\n        evt.preventDefault();\n        let {\n          offsetX: x,",
+    "new": "      this.#drawSVG.addEventListener(\"pointermove\", evt => {\n        if(evt.pointerId!==currentPointerId)return;\n        evt.preventDefault();\n        let {\n          offsetX: x,"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.#drawSVG.addEventListener(\"pointerup\", evt => {\n        const {\n          pointerId: pId\n        } = evt;\n        if (!isNaN(currentPointerId) && currentPointerId !== pId) {\n          return;\n        }\n        currentPointerId = NaN;\n        evt.preventDefault();\n        this.#drawSVG.releasePointerCapture(pId);\n        finishDrawAC.abort();\n        if (this.#drawPoints.length === 2) {\n          this.#drawPathString += `L${this.#drawPoints[0]} ${this.#drawPoints[1]}`;\n          this.#drawPath.setAttribute(\"d\", this.#drawPathString);\n        }\n      }, listenerDrawOptions);",
+    "new": "      const finishDraw = evt => {\n        if(evt.pointerId!==undefined&&evt.pointerId!==currentPointerId)return;\n        const pId=currentPointerId;\n        if(isNaN(pId))return;\n        currentPointerId=NaN;\n        evt.preventDefault?.();\n        finishDrawAC.abort();\n        if(this.#drawSVG.hasPointerCapture(pId))this.#drawSVG.releasePointerCapture(pId);\n        if(evt.type!==\"pointerup\"){\n          this.#drawCurves?.curves.pop();this.#drawPathString=previousPath;\n          if(!this.#drawCurves?.curves.length){\n            this.#resetTab(\"draw\");this.#disableButtons(false);\n            this.#drawPlaceholder.addEventListener(\"pointerdown\",drawCallback,options);\n          }else this.#drawPath.setAttribute(\"d\",this.#drawPathString);\n          return;\n        }\n        if(this.#drawPoints?.length===2){\n          this.#drawPathString+=`L${this.#drawPoints[0]} ${this.#drawPoints[1]}`;\n          this.#drawPath.setAttribute(\"d\",this.#drawPathString);\n        }\n      };\n      for(const type of [\"pointerup\",\"pointercancel\",\"lostpointercapture\"])this.#drawSVG.addEventListener(type,finishDraw,listenerDrawOptions);\n      window.addEventListener(\"blur\",finishDraw,listenerDrawOptions);"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      if (!file || !SupportedImageMimeTypes.has(file.type)) {\n        this.#showError(\"Upload\");\n        this.#dialog.classList.toggle(\"waiting\", false);\n        return;\n      }\n      await this.#extractSignature(file);",
+    "new": "      if (!file || !SupportedImageMimeTypes.has(file.type)) {\n        this.#resetTab(\"image\");this.#disableButtons(false);\n        this.#showError(\"Upload\");\n        this.#dialog.classList.toggle(\"waiting\", false);\n        return;\n      }\n      await this.#extractSignature(file);"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #extractSignature(file) {\n    let data;\n    try {\n      data = await this.#uiManager.imageManager.getFromFile(file);\n    } catch (e) {\n      console.error(\"SignatureManager.#extractSignature.\", e);\n    }\n    if (!data) {\n      this.#showError(\"Upload\");\n      this.#dialog.classList.toggle(\"waiting\", false);\n      return;\n    }\n    const lineData = this.#extractedSignatureData = this.#currentEditor.getFromImage(data.bitmap);",
+    "new": "  async #extractSignature(file) {\n    this.#resetTab(\"image\");this.#disableButtons(false);\n    this.#dialog.classList.toggle(\"waiting\",true);\n    const ticket=++this.#federImageRequest,editor=this.#currentEditor,signal=this.#currentTabAC?.signal;\n    const active=()=>ticket===this.#federImageRequest&&this.#dialog.open&&this.#currentTab===\"image\"&&editor===this.#currentEditor&&!signal?.aborted;\n    let data,lineData;\n    try {\n      data = await this.#uiManager.imageManager.getFromFile(file);\n      if(!active())return;\n      if(data)lineData=editor.getFromImage(data.bitmap);\n    } catch (e) {\n      if(!active())return;\n      console.warn(\"SignatureManager.#extractSignature.\", e);\n    }\n    if(!active())return;\n    if (!data) {\n      this.#showError(\"Upload\");\n      this.#dialog.classList.toggle(\"waiting\", false);\n      return;\n    }\n    this.#extractedSignatureData=lineData;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #close() {\n    if (this.#currentEditor._drawId === null) {\n      this.#currentEditor.remove();\n    }\n    this.#uiManager?.addEditListeners();",
+    "new": "  #close() {\n    this.#federAddTicket++;this.#federAdding=false;this.#federImageRequest++;\n    this.#dialog.classList.remove(\"waiting\");\n    if (this.#currentEditor?._drawId === null) {\n      this.#currentEditor.remove();\n    }\n    this.#uiManager?.addEditListeners();"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #add() {\n    let data;\n    const type = this.#currentTab;\n    switch (type) {\n      case \"type\":\n        data = this.#getOutlineForType();\n        break;\n      case \"draw\":\n        data = this.#getOutlineForDraw();\n        break;\n      case \"image\":\n        data = this.#extractedSignatureData;\n        break;\n    }\n    let uuid = null;\n    const description = this.#description.value;\n    if (this.#saveCheckbox.checked) {\n      const {\n        newCurves,\n        areContours,\n        thickness,\n        width,\n        height\n      } = data;\n      const signatureData = await SignatureExtractor.compressSignature({\n        outlines: newCurves,\n        areContours,\n        thickness,\n        width,\n        height\n      });\n      uuid = await this.#signatureStorage.create({\n        description,\n        signatureData\n      });\n      if (uuid) {\n        this.#addToolbarButton({\n          curves: newCurves.map(points => ({\n            points\n          })),\n          areContours,\n          thickness,\n          width,\n          height\n        }, uuid, description);\n      } else {\n        console.warn(\"SignatureManager.add: cannot save the signature.\");\n      }\n    }\n    const altText = this.#tabsToAltText.get(type);\n    this.#reportTelemetry({\n      type: \"signature\",\n      action: \"pdfjs.signature.created\",\n      data: {\n        type,\n        saved: !!uuid,\n        savedCount: await this.#signatureStorage.size(),\n        descriptionChanged: description !== altText.default\n      }\n    });\n    this.#currentEditor.addSignature(data, DEFAULT_HEIGHT_IN_PAGE, this.#description.value, uuid);\n    this.#finish();\n  }",
+    "new": "  async #add() {\n    if(this.#federAdding||this.#addButton.disabled||!this.#dialog.open||!this.#currentEditor)return;\n    const type=this.#currentTab,editor=this.#currentEditor,signal=this.#currentTabAC?.signal,ticket=++this.#federAddTicket;\n    const active=()=>ticket===this.#federAddTicket&&this.#dialog.open&&editor===this.#currentEditor&&type===this.#currentTab&&!signal?.aborted;\n    const description=this.#description.value,descriptionChanged=description!==this.#tabsToAltText.get(type).default;\n    this.#federAdding=true;this.#addButton.disabled=true;\n    let uuid=null,committed=false;\n    try {\n      const data=type===\"type\"&&this.#typeInput.value.trim()?this.#getOutlineForType():type===\"draw\"&&this.#drawCurves?this.#getOutlineForDraw():type===\"image\"?this.#extractedSignatureData:null;\n      if(!data){this.#showError(\"NoData\");return;}\n      const {newCurves,areContours,thickness,width,height}=data;\n      if(this.#saveCheckbox.checked){\n        const signatureData=await SignatureExtractor.compressSignature({outlines:newCurves,areContours,thickness,width,height});\n        if(!active())return;\n        uuid=await this.#signatureStorage.create({description,signatureData});\n        if(!active())return;\n      }\n      const savedCount=await this.#signatureStorage.size();\n      if(!active())return;\n      editor.addSignature(data,DEFAULT_HEIGHT_IN_PAGE,description,uuid);\n      committed=true;\n      if(uuid)this.#addToolbarButton({curves:newCurves.map(points=>({points})),areContours,thickness,width,height},uuid,description);\n      this.#reportTelemetry({type:\"signature\",action:\"pdfjs.signature.created\",data:{type,saved:!!uuid,savedCount,descriptionChanged}});\n      this.#finish();\n    } catch(error){\n      if(active()){console.warn(\"SignatureManager.add:\",error);this.#showError(\"NoData\");}\n    } finally {\n      if(uuid&&!committed)await this.#signatureStorage.delete(uuid);\n      if(ticket===this.#federAddTicket){\n        this.#federAdding=false;\n        if(this.#dialog.open)this.#disableButtons(this.#currentTab===\"type\"?this.#typeInput.value.trim():this.#currentTab===\"draw\"?this.#drawPath:this.#imagePath);\n      }\n    }\n  }"
+  },
+  {
+    "old": "  #federAdding = false;",
+    "file": "web/viewer.mjs",
+    "new": "  #federAdding = false;\n  #federCloseWait = null;\n  #federResolveClose = null;\n  #federOpening = false;"
+  },
+  {
+    "old": "    if (this.#currentTab) {\n      this.#tabsToAltText.get(this.#currentTab).value = \"\";\n    }",
+    "file": "web/viewer.mjs",
+    "new": "    if (this.#currentTab&&this.#tabsToAltText) {\n      this.#tabsToAltText.get(this.#currentTab).value = \"\";\n    }"
+  },
+  {
+    "old": "  #initTab(name) {\n    if (name && this.#currentTab === name) {",
+    "file": "web/viewer.mjs",
+    "new": "  #initTab(name) {\n    if(!this.#dialog.open||!this.#tabsToAltText)return;\n    if (name && this.#currentTab === name) {"
+  },
+  {
+    "old": "  async open({\n    uiManager,\n    editor\n  }) {\n    this.#tabsToAltText ||= new Map(this.#tabButtons.keys().map(name => [name, {\n      value: \"\",\n      default: \"\"\n    }]));\n    this.#uiManager = uiManager;\n    this.#currentEditor = editor;\n    this.#uiManager.removeEditListeners();\n    const isStorageFull = this.#isStorageFull = await this.#signatureStorage.isFull();\n    this.#saveContainer.classList.toggle(\"fullStorage\", isStorageFull);\n    this.#saveCheckbox.checked = !isStorageFull;\n    await this.#overlayManager.open(this.#dialog);\n    const tabType = this.#tabButtons.get(\"type\");\n    tabType.focus();\n    tabType.click();\n  }",
+    "file": "web/viewer.mjs",
+    "new": "  async open({uiManager,editor}) {\n    // dialog.close() updates .open immediately, but the close event runs later.\n    // Never let that earlier close event tear down a newly opened session.\n    if(this.#federCloseWait){\n      if(this.#federOpening||this.#dialog.open){if(editor!==this.#currentEditor&&editor._drawId===null)editor.remove();return;}\n      await this.#federCloseWait;\n      if(this.#federCloseWait){if(editor!==this.#currentEditor&&editor._drawId===null)editor.remove();return;}\n    }\n    this.#federOpening=true;\n    this.#federCloseWait=new Promise(resolve=>{this.#federResolveClose=resolve;});\n    this.#tabsToAltText=new Map(this.#tabButtons.keys().map(name=>[name,{value:\"\",default:\"\"}]));\n    this.#uiManager=uiManager;this.#currentEditor=editor;\n    this.#uiManager.removeEditListeners();\n    try {\n      const isStorageFull=this.#isStorageFull=await this.#signatureStorage.isFull();\n      if(editor!==this.#currentEditor)return;\n      this.#saveContainer.classList.toggle(\"fullStorage\",isStorageFull);\n      this.#saveCheckbox.checked=!isStorageFull;\n      await this.#overlayManager.open(this.#dialog);\n      const tabType=this.#tabButtons.get(\"type\");tabType.focus();tabType.click();\n    }catch(error){\n      console.warn(\"SignatureManager.open:\",error);\n      if(this.#dialog.open)this.#finish();else this.#close();\n    }finally{this.#federOpening=false;}\n  }"
+  },
+  {
+    "old": "  #close() {\n    this.#federAddTicket++;this.#federAdding=false;this.#federImageRequest++;",
+    "file": "web/viewer.mjs",
+    "new": "  #close() {\n    if(!this.#federCloseWait||this.#dialog.open)return;\n    this.#federAddTicket++;this.#federAdding=false;this.#federImageRequest++;this.#federOpening=false;"
+  },
+  {
+    "old": "    this.#currentTab = null;\n    this.#tabsToAltText = null;\n  }\n  async #add() {",
+    "file": "web/viewer.mjs",
+    "new": "    this.#currentTab = null;\n    this.#tabsToAltText = null;\n    const resolve=this.#federResolveClose;this.#federResolveClose=null;this.#federCloseWait=null;resolve?.();\n  }\n  async #add() {"
+  },
+  {
+    "old": "      if(uuid&&!committed)await this.#signatureStorage.delete(uuid);",
+    "file": "web/viewer.mjs",
+    "new": "      if(uuid&&!committed){try{await this.#signatureStorage.delete(uuid);}catch(error){console.warn(\"SignatureManager: canceled template rollback failed\",error);}}"
+  }
+]

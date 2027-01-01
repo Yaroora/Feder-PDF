@@ -1,0 +1,12 @@
+[
+  {
+    "old": "for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{\n if(!eraserSession||eraserSession.id!==e.pointerId)return\n stop(e)\n const s=eraserSession\n if(type==='pointermove'){if(s.ready)removeAt(e);else s.points.push(e)}\n else{s.done=true;if(s.ready){eraserSession=null;mouseMode()}}\n},true)",
+    "new": "function finishPenErase(){\n const s=eraserSession;if(!s)return\n s.done=true;if(s.ready){eraserSession=null;mouseMode()}\n}\nfor(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{\n if(!eraserSession||eraserSession.id!==e.pointerId)return\n stop(e)\n const s=eraserSession\n if(type==='pointermove'&&e.buttons&&!s.done){if(s.ready)removeAt(e);else s.points.push(e)}\n else finishPenErase()\n},true)\nwindow.addEventListener('lostpointercapture',e=>{\n if(rubId===e.pointerId)rubId=null\n if(eraserSession?.id===e.pointerId)finishPenErase()\n},true)\nwindow.addEventListener('blur',()=>{rubId=null;finishPenErase()})",
+    "file": "web/feder.js"
+  },
+  {
+    "old": " window.addEventListener(kind,e=>{\n  if(!e.target.closest?.('#viewerContainer'))return\n  if(e.ctrlKey&&e.pointerType==='mouse')return\n  if(kind==='pointerdown'&&((erase&&e.button===0)||(e.pointerType==='pen'&&(e.button===5||e.button===2||(e.buttons&32))))){",
+    "new": " window.addEventListener(kind,e=>{\n  // A release can target the toolbar or another surface after pointer capture is lost.\n  if(e.pointerId===rubId&&(kind==='pointerup'||kind==='pointercancel')){rubId=null;stop(e);return}\n  if(e.pointerId===rubId&&kind==='pointermove'&&!e.buttons)rubId=null\n  if(!e.target.closest?.('#viewerContainer'))return\n  if(e.ctrlKey&&e.pointerType==='mouse')return\n  if(kind==='pointerdown'&&((erase&&e.button===0)||(e.pointerType==='pen'&&(e.button===5||e.button===2||(e.buttons&32))))){",
+    "file": "web/feder.js"
+  }
+]

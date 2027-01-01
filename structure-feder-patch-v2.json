@@ -1,0 +1,77 @@
+[
+  {
+    "old": " if(!autosave||!dirty){autoDue=0;return}",
+    "file": "web/feder.js",
+    "new": " if(!autosave||!window.federDirty(false)){autoDue=0;return}"
+  },
+  {
+    "old": "window.federDirty=(commit=true)=>{if(commit)finishEdit();return !!(dirty||app.pdfThumbnailViewer?.hasStructuralChanges()||app._mergedDocumentNeedsSaving)}",
+    "file": "web/feder.js",
+    "new": "window.federDirty=(commit=true)=>{if(commit)finishEdit();return !!(dirty||app.pdfThumbnailViewer?.hasStructuralChanges()||app._mergedDocumentNeedsSaving)}\napp.eventBus.on('pagesedited',e=>{\n if(['move','paste','delete','cut','cancelDelete'].includes(e.type)){\n  rev++;status(window.federDirty(false)?'Geändert':'Gespeichert');schedule()\n }\n})\napp.eventBus.on('documentinit',()=>{if(app._mergedDocumentNeedsSaving){rev++;status('Geändert');schedule()}})"
+  },
+  {
+    "old": "function fail(message){",
+    "file": "web/feder.js",
+    "new": "let structureSaveLock=null\nfunction releaseStructureSave(){if(structureSaveLock!==null){document.body.inert=structureSaveLock;structureSaveLock=null}}\nfunction fail(message){releaseStructureSave();"
+  },
+  {
+    "old": " if(again||closing&&dirty){again=false;void save();return}",
+    "file": "web/feder.js",
+    "new": " if(again||closing&&window.federDirty(false)){again=false;void save();return}"
+  },
+  {
+    "old": "  const at=rev",
+    "file": "web/feder.js",
+    "new": "  const at=rev,sourceDoc=app.pdfDocument,rebase=!copy&&!!app.pdfThumbnailViewer?.hasStructuralChanges()\n  if(rebase){structureSaveLock=document.body.inert;document.body.inert=true}"
+  },
+  {
+    "old": "  job={at,bytes,offset:0};send('begin')",
+    "file": "web/feder.js",
+    "new": "  job={at,bytes,offset:0,sourceDoc,rebase};send('begin')"
+  },
+  {
+    "old": " case 'saved':\n  lastSaved=Date.parse(m.saved)||Date.now();autoDue=0;trace('Original gespeichert')\n  if(job.at===rev){dirty=false;delete app._annotationStorageModified;delete app._mergedDocumentNeedsSaving;app.setTitle()}\n  if(!dirty)savedFeedback()\n  job=null;busy=false;status(dirty?'Geändert':'Gespeichert')\n  drainSaveRequests()\n  break\n",
+    "file": "web/feder.js",
+    "new": " case 'saved':{\n  const completed=job;if(!completed){releaseStructureSave();break}\n  lastSaved=Date.parse(m.saved)||Date.now();autoDue=0;trace('Original gespeichert')\n  if(completed.at===rev&&completed.sourceDoc===app.pdfDocument){\n   if(completed.rebase){\n    // The actual native write is acknowledged. Reopen only these exact saved bytes;\n    // never discard a newer revision or a different document.\n    resumeSpot=spot();mouseMode();loading(true)\n    await app.open({data:completed.bytes.slice(),filename:docName})\n    await app.pdfViewer.firstPagePromise\n    if(!app.pdfDocument)throw Error('PDF gespeichert, konnte aber nicht erneut geöffnet werden.')\n    cutUndo=cutRedo=null\n   }\n   dirty=false;delete app._annotationStorageModified;delete app._mergedDocumentNeedsSaving;app.setTitle()\n  }\n  releaseStructureSave()\n  if(!window.federDirty(false))savedFeedback()\n  job=null;busy=false;status(window.federDirty(false)?'Geändert':'Gespeichert')\n  drainSaveRequests()\n  break\n }\n"
+  },
+  {
+    "old": "  $('pdGo').disabled=!n",
+    "file": "web/feder.js",
+    "new": "  $('pdGo').disabled=true"
+  },
+  {
+    "old": "  if(!n)return",
+    "file": "web/feder.js",
+    "new": "  if(!n||doc!==app.pdfDocument)return"
+  },
+  {
+    "old": "   if(serial===id)paper.append(canvas)",
+    "file": "web/feder.js",
+    "new": "   if(serial===id&&dlg.open&&doc===app.pdfDocument){paper.append(canvas);$('pdGo').disabled=false}"
+  },
+  {
+    "old": "  chosen=all.checked?Array.from({length:total},(_,i)=>i+1):current.checked?[app.page]:parseRange()",
+    "file": "web/feder.js",
+    "new": "  chosen=all.checked?Array.from({length:total},(_,i)=>i+1):current.checked?[Math.max(1,Math.min(total,app.page))]:parseRange()"
+  },
+  {
+    "old": " dlg.onclose=()=>{serial++;task?.cancel();task=null;$('pdPaper').replaceChildren();doc=null}",
+    "file": "web/feder.js",
+    "new": " dlg.onclose=()=>{if(dlg.open)return;serial++;task?.cancel();task=null;$('pdPaper').replaceChildren();doc=null}"
+  },
+  {
+    "old": "  if(!chosen.length||doc!==app.pdfDocument)return\n  window.federPrintPages=all.checked?null:chosen\n  dlg.close()\n  try{nativePrint()}finally{window.federPrintPages=null}",
+    "file": "web/feder.js",
+    "new": "  if($('pdGo').disabled||!chosen.length||doc!==app.pdfDocument)return\n  window.federPrintPages=all.checked?null:chosen.slice()\n  window.federPrintRotation=app.pdfViewer.pagesRotation\n  dlg.close()\n  try{nativePrint()}finally{window.federPrintPages=null;window.federPrintRotation=null}"
+  },
+  {
+    "old": "  doc=app.pdfDocument;total=doc.numPages",
+    "file": "web/feder.js",
+    "new": "  doc=app.pdfDocument;total=doc.pagesMapper?.pagesNumber??doc.numPages"
+  },
+  {
+    "old": "   const page=await doc.getPage(n)",
+    "file": "web/feder.js",
+    "new": "   const page=app.pdfViewer.getPageView(n-1)?.pdfPage||await doc.getPage(n)"
+  }
+]

@@ -1,0 +1,307 @@
+using System.IO.Pipes;
+using System.Text.Json;
+using System.Diagnostics;
+
+internal sealed partial class Desk:Form {
+#if TEST
+    static readonly string folder=Path.Combine(Environment.CurrentDirectory,"test-state");
+    const string instance="FederPDF.TestTabs510";
+#else
+    static readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FederPDF");
+    const string instance="FederPDF.Desktop";
+#endif
+    static readonly string session=Path.Combine(folder,"tabs.json");
+    bool sessionPersistenceBlocked;
+    static readonly string channel=instance+"."+Process.GetCurrentProcess().SessionId;
+    record Slot(string? File,string? View,TabGroup? Group=null);
+    FederWindow? spare;
+    internal void Prepare(){
+        if(spare!=null||exiting||IsDisposed||!IsHandleCreated)return;
+        spare=new FederWindow(this,null){Visible=false};
+        host.Controls.Add(spare);spare.Wake();
+    }
+    internal void PreserveGroup(FederWindow t){
+        if(t.Group is TabGroup group&&tabs.Count(v=>v.Group==group)==1)
+            Add(null,null,tabs.IndexOf(t)).Group=group;
+    }
+    internal void MoveGroup(TabGroup group,FederWindow anchor,bool after){
+        if(anchor.Group==group||!tabs.Contains(anchor))return;
+        var block=tabs.Where(t=>t.Group==group).ToList();
+        tabs.RemoveAll(t=>t.Group==group);
+        int index=anchor.Group==null?tabs.IndexOf(anchor)+(after?1:0):
+            after?tabs.FindLastIndex(t=>t.Group==anchor.Group)+1:tabs.FindIndex(t=>t.Group==anchor.Group);
+        tabs.InsertRange(index,block);
+        Schedule();
+    }
+    // Unlike explicit menu Assign, a drag never changes the destination fold state.
+    internal void MoveTab(FederWindow source,FederWindow anchor,bool after,TabGroup? destination){
+        if(source==anchor||!tabs.Contains(source)||!tabs.Contains(anchor))return;
+        if(destination!=null&&(destination.Collapsed||anchor.Group!=destination))return;
+        if(source.Group!=destination)PreserveGroup(source);
+        tabs.Remove(source);
+        source.Group=destination;
+        int index=tabs.IndexOf(anchor);
+        if(destination==null&&anchor.Group!=null)
+            index=after?tabs.FindLastIndex(t=>t.Group==anchor.Group)+1:tabs.FindIndex(t=>t.Group==anchor.Group);
+        else if(after)index++;
+        tabs.Insert(index,source);
+        Schedule();
+    }
+    internal void Assign(FederWindow t,TabGroup? g){
+        if(!tabs.Contains(t)||t.Group==g)return;
+        PreserveGroup(t);tabs.Remove(t);t.Group=g;
+        int i=g==null?-1:tabs.FindLastIndex(x=>x.Group==g);
+        if(g!=null)g.Collapsed=false;
+        tabs.Insert(i<0?tabs.Count:i+1,t);
+        strip.Reveal();Schedule();
+    }
+    internal void Split(TabGroup g){
+        foreach(var t in tabs)if(t.Group==g)t.Group=null;
+        strip.Reveal();Schedule();
+    }
+    record State(List<Slot> Tabs,int Active,int PaletteVersion=0);
+    readonly Panel host=new(){Dock=DockStyle.Fill,BackColor=Color.FromArgb(22,30,35)};
+    readonly Strip strip;
+    internal void Theme(bool light){
+        strip.Theme(light);
+        host.BackColor=BackColor=ColorTranslator.FromHtml(light?"#E9EFED":"#161E23");
+    }
+    internal readonly List<FederWindow> tabs=new();
+    internal FederWindow? active;
+    readonly Stack<Slot> closed=new();
+    readonly System.Windows.Forms.Timer timer=new(){Interval=500};
+    bool checking,exiting,restoring;
+    readonly CancellationTokenSource stop=new();
+    [STAThread]static void Main(string[] args){
+        ApplicationConfiguration.Initialize();
+        if(args.FirstOrDefault()=="--uninstall"){FederWindow.RemoveApp();return;}
+        var files=args.Where(IsPdf).Select(Path.GetFullPath).ToArray();
+        using var gate=new Mutex(true,@"Local\"+channel,out var first);
+        if(!first){
+            try{
+                using var pipe=new NamedPipeClientStream(".",channel,PipeDirection.Out);
+                pipe.Connect(7000);
+                using var writer=new StreamWriter(pipe);
+                writer.WriteLine(JsonSerializer.Serialize(files));
+                return;
+            }catch{MessageBox.Show("Das erste Feder-Fenster reagiert noch nicht. Bitte erneut öffnen.","Feder PDF");return;}
+        }
+        Application.Run(new Desk(files));
+        gate.ReleaseMutex();
+    }
+    static bool IsPdf(string? p)=>p!=null&&p.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)&&File.Exists(p);
+    async Task Listen(){
+        while(!stop.IsCancellationRequested){
+            try{
+                using var pipe=new NamedPipeServerStream(channel,PipeDirection.In,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(stop.Token);
+                using var reader=new StreamReader(pipe);
+                var line=await reader.ReadLineAsync(stop.Token);
+                var files=JsonSerializer.Deserialize<string[]>(line??"[]")??[];
+                while(checking&&!exiting)await Task.Delay(50,stop.Token);
+                if(exiting)return;
+                if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+                Activate();BringToFront();
+                foreach(var path in files.Where(IsPdf))Open(path);
+            }catch(OperationCanceledException){return;}catch{await Task.Delay(80);}
+        }
+    }
+    Desk(string[] files){
+        Text="Feder PDF";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Size=new Size(1320,910);MinimumSize=new Size(760,520);StartPosition=FormStartPosition.CenterScreen;
+        FormBorderStyle=FormBorderStyle.None;BackColor=Color.FromArgb(22,30,35);Padding=new Padding(3);
+        Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized)Padding=new Padding(WindowState==FormWindowState.Maximized?0:3);};
+        strip=new Strip(this){Dock=DockStyle.Top};
+        Controls.Add(host);Controls.Add(strip);
+        timer.Tick+=(_,_)=>Persist();
+        Shown+=(_,_)=>{
+            Directory.CreateDirectory(folder);
+            restoring=true;
+            State? last=null;
+            bool damaged=false;
+            if(File.Exists(session)){
+                try {
+                    last=JsonSerializer.Deserialize<State>(File.ReadAllText(session));
+                    damaged=last?.Tabs==null||last.Tabs.Any(slot=>slot==null);
+                } catch { damaged=true; }
+                if(damaged){
+                    try { File.Copy(session,session+".damaged-"+Guid.NewGuid().ToString("N")+".bak"); }
+                    catch { sessionPersistenceBlocked=true; }
+                }
+            }
+            FederWindow? selected=null;
+            if(last?.Tabs!=null){
+                for(int i=0;i<last.Tabs.Count;i++){
+                    var slot=last.Tabs[i];if(slot==null)continue;
+                    bool valid=IsPdf(slot.File);
+                    if(!valid&&slot.Group==null)continue;
+                    var t=Add(valid?slot.File:null,valid?slot.View:null);
+                    if(slot.Group is TabGroup g){
+                        if(last.PaletteVersion==0)g.ColorIndex=new[]{11,15,14,13,11,10,5,6,1}[Math.Clamp(g.ColorIndex,0,8)];
+                        t.Group=tabs.Select(v=>v.Group).FirstOrDefault(z=>z?.Id==g.Id)??g;
+                    }
+                    if(i==last.Active)selected=t;
+                }
+            }
+            foreach(var file in files)selected=Find(file)??Add(file);
+            restoring=false;
+            SelectTab(selected??tabs.FirstOrDefault()??Add(null),files.Length==0);
+            _=Listen();
+#if !TEST
+            _=StartUpdateChecks();
+#endif
+#if TEST
+            Test();
+#endif
+        };
+        FormClosing+=async (_,e)=>{
+            if(exiting)return;
+            e.Cancel=true;if(checking)return;
+            checking=true;Enabled=false;
+            await Task.Yield();
+            try{
+                foreach(var t in tabs.ToArray()){
+                    if(!await t.CanClose(true)){
+                        SelectTab(t);
+                        MessageBox.Show(this,"„"+Path.GetFileName(t.FilePath)+"“ konnte nicht vollständig gespeichert werden. Feder bleibt geöffnet. Prüfe den Speicherort oder speichere eine Kopie.","Speichern fehlgeschlagen");
+                        return;
+                    }
+                }
+                if(!Persist()){MessageBox.Show(this,"Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet.");return;}
+                LaunchPendingUpdate();exiting=true;stop.Cancel();Close();
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){pendingUpdate=null;Enabled=true;}}
+        };
+        FormClosed+=(_,_)=>{stop.Cancel();timer.Dispose();};
+    }
+    internal void Schedule(){if(!exiting&&!restoring){timer.Stop();timer.Start();}}
+    bool Persist(){
+        timer.Stop();
+        if(sessionPersistenceBlocked)return false;
+        try{
+            var docs=tabs.Where(t=>t.FilePath!=null||t.Group!=null).ToList();
+            var list=docs.Select(t=>new Slot(t.FilePath,t.Position,t.Group)).ToList();
+            File.WriteAllText(session+".tmp",JsonSerializer.Serialize(new State(list,active==null?0:Math.Max(0,docs.IndexOf(active)),1)));
+            File.Move(session+".tmp",session,true);return true;
+        }catch{return false;}
+    }
+    FederWindow? Find(string file)=>tabs.FirstOrDefault(t=>string.Equals(t.FilePath,file,StringComparison.OrdinalIgnoreCase));
+    FederWindow Add(string? file,string? pos=null,int index=-1){
+        var t=spare??new FederWindow(this,file,pos){Visible=false};
+        if(spare!=null){spare=null;t.Attach(file,pos);}
+        tabs.Insert(index<0?tabs.Count:index,t);
+        if(t.Parent==null)host.Controls.Add(t);return t;
+    }
+    void Drop(FederWindow t){
+        tabs.Remove(t);host.Controls.Remove(t);t.Dispose();
+        if(t==active)active=null;
+    }
+    internal void RefreshTabs(){
+        if(active==null)return;
+        Text=(active.Changed?"* ":"")+(active.FilePath==null?"Start":Path.GetFileName(active.FilePath))+"   |   Feder PDF";
+        strip.Invalidate();
+    }
+    internal void SelectTab(FederWindow t,bool retainFold=false){
+        if(!retainFold&&t.Group!=null)t.Group.Collapsed=false;
+        if(!tabs.Contains(t))return;
+        if(!checking&&active!=t&&spare!=null&&!t.Started&&t.FilePath!=null){
+            var i=tabs.IndexOf(t);var fresh=spare;spare=null;
+            fresh.Group=t.Group;tabs[i]=fresh;fresh.Attach(t.FilePath,t.Position);
+            host.Controls.Remove(t);t.Dispose();t=fresh;
+        }
+        if(active!=t){
+            var old=active;active=t;t.Visible=true;t.BringToFront();
+            if(old!=null){old.DeactivateTool();old.Visible=false;}
+        }
+        t.Wake();strip.Reveal();RefreshTabs();Schedule();
+    }
+    internal void Open(string path,FederWindow? source=null){
+        if(!IsPdf(path)){MessageBox.Show(this,"PDF nicht verfügbar.\n"+path,"Feder PDF");return;}
+        path=Path.GetFullPath(path);
+        var found=Find(path);
+        var blank=source??active;
+        int index=blank!=null&&blank.FilePath==null?tabs.IndexOf(blank):-1;
+        if(found!=null){SelectTab(found);return;}
+        if(index>=0&&blank!=null){
+            if(blank.Started){blank.Attach(path,null);return;}
+            var g=blank.Group;Drop(blank);
+            var fresh=Add(path,null,index);fresh.Group=g;SelectTab(fresh);return;
+        }
+        SelectTab(Add(path));
+    }
+    internal void AddBlank()=>SelectTab(Add(null));
+    internal void Choose(){
+        BeginInvoke(new Action(()=>{
+            using var d=new OpenFileDialog{Filter="PDF|*.pdf",Multiselect=true};
+            if(d.ShowDialog(this)==DialogResult.OK)foreach(string p in d.FileNames)Open(p);
+        }));
+    }
+    internal void Reload(FederWindow t){
+        var index=tabs.IndexOf(t);if(index<0)return;
+        var file=t.FilePath;var pos=t.Position;var g=t.Group;Drop(t);var fresh=Add(file,pos,index);fresh.Group=g;SelectTab(fresh);
+    }
+    internal async void CloseOne(FederWindow t){
+        if(checking||!tabs.Contains(t))return;
+        checking=true;
+        try{
+            if(t.Changed)SelectTab(t,true);
+            if(!await t.CanClose())return;
+            int index=tabs.IndexOf(t);if(index<0)return;
+            if(t.FilePath!=null)closed.Push(new Slot(t.FilePath,t.Position,t.Group));
+            if(t.Group!=null&&tabs.Count(x=>x.Group==t.Group)==1){
+                if(t.FilePath==null)return;
+                PreserveGroup(t);
+                index=tabs.IndexOf(t)-1;
+            }
+            Drop(t);
+            if(active==null)SelectTab(tabs.Count==0?Add(null):tabs[Math.Min(index,tabs.Count-1)],true);
+            else{strip.Reveal();RefreshTabs();}
+            Persist();
+        }catch(Exception ex){MessageBox.Show(this,ex.Message,"Feder PDF");}finally{checking=false;}
+    }
+    internal void Shortcut(string command){
+        if(checking||active==null)return;
+        int i=tabs.IndexOf(active),n=tabs.Count;
+        switch(command){
+            case "group":strip.NewGroup(active);break;
+            case "new":AddBlank();break;
+            case "close":CloseOne(active);break;
+            case "next":SelectTab(tabs[(i+1)%n]);break;
+            case "prev":SelectTab(tabs[(i+n-1)%n]);break;
+            case "reopen":
+                while(closed.TryPop(out var item)){
+                    if(!IsPdf(item.File))continue;
+                    var restored=Find(item.File!)??Add(item.File,item.View);
+                    if(item.Group!=null&&tabs.Any(t=>t.Group==item.Group)){
+                        var vacant=tabs.FirstOrDefault(t=>t.Group==item.Group&&t.FilePath==null);
+                        Assign(restored,item.Group);
+                        if(vacant!=null)Drop(vacant);
+                    }
+                    SelectTab(restored);break;
+                }break;
+            default:if(int.TryParse(command,out int k)&&k>=1&&(k<=n||k==9))SelectTab(tabs[k==9?n-1:k-1]);break;
+        }
+    }
+    internal void MaximizeOrRestore(){
+        var screen=Screen.FromControl(this);
+        var area=screen.WorkingArea;area.Offset(-screen.Bounds.X,-screen.Bounds.Y);MaximizedBounds=area;
+        WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;
+        strip.Invalidate();
+    }
+    protected override void WndProc(ref Message m){
+        base.WndProc(ref m);
+        if(m.Msg==0x84&&WindowState==FormWindowState.Normal){
+            var p=PointToClient(new Point((short)(m.LParam.ToInt64()&65535),(short)(m.LParam.ToInt64()>>16)));
+            int x=p.X<5?-1:p.X>=Width-5?1:0,y=p.Y<5?-1:p.Y>=Height-5?1:0;
+            if(x!=0||y!=0)m.Result=(IntPtr)(y<0?(x<0?13:x>0?14:12):y>0?(x<0?16:x>0?17:15):x<0?10:11);
+        }
+    }
+    protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(key==Keys.Escape&&strip.CancelDrag())return true;
+        string? action=key switch{
+            Keys.Control|Keys.G=>"group",Keys.Control|Keys.T=>"new",Keys.Control|Keys.Shift|Keys.T=>"reopen",
+            Keys.Control|Keys.W=>"close",Keys.Control|Keys.Tab or Keys.Control|Keys.PageDown=>"next",
+            Keys.Control|Keys.Shift|Keys.Tab or Keys.Control|Keys.PageUp=>"prev",_=>null};
+        if(action==null)return base.ProcessCmdKey(ref msg,key);
+        BeginInvoke(new Action(()=>Shortcut(action)));return true;
+    }
+}

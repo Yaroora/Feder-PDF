@@ -1,0 +1,5 @@
+{
+  "old": " if(!d||e.ctrlKey||e.pointerType==='touch'||(shapeKind!=='waypoints'&&d.id!==e.pointerId))return\n if(type==='pointercancel'){resetDraft();return}",
+  "file": "web/feder.js",
+  "new": " if(!d||e.pointerType==='touch'||(shapeKind!=='waypoints'&&d.id!==e.pointerId))return\n if(type==='pointercancel'){resetDraft();return}\n // A held modifier or lost button must not leave a free-floating drag preview.\n if(shapeKind!=='waypoints'&&((type==='pointerup'&&e.ctrlKey)||(type==='pointermove'&&!(e.buttons&1)))){resetDraft();return}\n if(e.ctrlKey)return"
+}

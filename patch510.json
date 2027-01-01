@@ -1,0 +1,92 @@
+[
+  {
+    "old": "const DEFAULT_CACHE_SIZE = 10;",
+    "file": "web/viewer.mjs",
+    "new": "const DEFAULT_CACHE_SIZE = 6;"
+  },
+  {
+    "old": "}], [\"maxCanvasPixels\", {\n  value: 2 ** 25,",
+    "file": "web/viewer.mjs",
+    "new": "}], [\"maxCanvasPixels\", {\n  value: 2 ** 24,"
+  },
+  {
+    "old": "}]], [\"defaultZoomDelay\", {\n  value: 400,",
+    "file": "web/viewer.mjs",
+    "new": "}]], [\"defaultZoomDelay\", {\n  value: 250,"
+  },
+  {
+    "old": "    this.scale = scale || this.scale;\n    if (typeof rotation === \"number\") {",
+    "file": "web/viewer.mjs",
+    "new": "    // Clean, unrendered pages need only a viewport update during a zoom.\n    if (scale > 0 && rotation === null && optionalContentConfigPromise === null &&\n        !this._isStandalone && this.renderingState === RenderingStates.INITIAL &&\n        !this.canvas && !this.annotationLayer && !this.annotationEditorLayer &&\n        !this.textLayer && !this.xfaLayer && !this.drawLayer && !this.detailView &&\n        !this.div.hasChildNodes()) {\n      this.scale = scale;\n      this.viewport = this.viewport.clone({scale: scale * PixelsPerInch.PDF_TO_CSS_UNITS});\n      this.outputScale = null;\n      return;\n    }\n    this.scale = scale || this.scale;\n    if (typeof rotation === \"number\") {"
+  },
+  {
+    "old": "    if (this.#annotationEditorMode === mode) {\n      return;\n    }\n    if (!isValidAnnotationEditorMode(mode)) {",
+    "file": "web/viewer.mjs",
+    "new": "    const pendingFederMode = this.#switchAnnotationEditorModeAC !== null || this.#switchAnnotationEditorModeTimeoutId !== null;\n    if (this.#annotationEditorMode === mode && !pendingFederMode) {\n      return;\n    }\n    if (!isValidAnnotationEditorMode(mode)) {"
+  },
+  {
+    "old": "    this.#preloadEditingData(mode);\n    const {",
+    "file": "web/viewer.mjs",
+    "new": "    this.#cleanupSwitchAnnotationEditorMode();\n    const federRequest = this.federModeRequest = (this.federModeRequest || 0) + 1;\n    this.#preloadEditingData(mode);\n    const {"
+  },
+  {
+    "old": "      this.#cleanupSwitchAnnotationEditorMode();\n      this.#annotationEditorMode = mode;\n      await this.#annotationEditorUIManager.updateMode(mode, editId, true, isFromKeyboard, mustEnterInEditMode, editComment);\n      if (mode !== this.#annotationEditorMode || pdfDocument !== this.pdfDocument) {",
+    "file": "web/viewer.mjs",
+    "new": "      if (federRequest !== this.federModeRequest || pdfDocument !== this.pdfDocument) return;\n      this.#cleanupSwitchAnnotationEditorMode();\n      this.#annotationEditorMode = mode;\n      const manager = this.#annotationEditorUIManager;\n      const previous = this.federModeQueue || Promise.resolve();\n      this.federModeQueue = previous.catch(() => {}).then(async () => {\n        if (federRequest !== this.federModeRequest || pdfDocument !== this.pdfDocument) return;\n        await manager.updateMode(mode, editId, true, isFromKeyboard, mustEnterInEditMode, editComment);\n      });\n      await this.federModeQueue;\n      if (federRequest !== this.federModeRequest || mode !== this.#annotationEditorMode || pdfDocument !== this.pdfDocument) {"
+  },
+  {
+    "old": "          }else if(editable.annotationEditorType===AnnotationEditorType.FREETEXT){\n            editable.show();\n          }",
+    "file": "build/pdf.mjs",
+    "new": "          }else{\n            editable.show();\n          }"
+  },
+  {
+    "old": "        const editor = await this.deserialize(editable);\n        if(generation!==this.#federEnableGeneration||!this.div?.isConnected)return;\n        if(!editor)continue;",
+    "file": "build/pdf.mjs",
+    "new": "        let editor;\n        try { editor = await this.deserialize(editable); }\n        catch (error) { editable.show(); console.warn(\"Feder: annotation promotion skipped\",error); continue; }\n        if(generation!==this.#federEnableGeneration||!this.div?.isConnected)return;\n        if(!editor){editable.show();continue;}"
+  },
+  {
+    "old": "  federTextReady(){return this.#currentEditorType===FreeTextEditor && !this.#isEnabling && !this.#isDisabling;}  #createNewEditor(params) {",
+    "file": "build/pdf.mjs",
+    "new": "  federReady(){return !this.#isEnabling && !this.#isDisabling;}\n  federTextReady(){return this.#currentEditorType===FreeTextEditor && this.federReady();}  #createNewEditor(params) {"
+  },
+  {
+    "new": "      // Third-party FreeText annotations sometimes expose /Contents without text extraction.\n      const content = (data.data.federStyle || data.data.federWidth || data.data.federWrap || !textContent?.length) && contentsObj?.str ? contentsObj.str : textContent?.join(\"\\n\");\n      if (!content?.trim()) return null;\n      initialData = data = {\n        annotationType: AnnotationEditorType.FREETEXT,\n        color: fontColor?.length===3 ? Array.from(fontColor) : [0,0,0],\n        fontSize: Number.isFinite(fontSize)&&fontSize>0 ? fontSize : 12,\n        value: content,federStyle:data.data.federStyle||[],federWidth:data.data.federWidth||0,",
+    "file": "build/pdf.mjs",
+    "old": "      if (!textContent?.length) {\n        return null;\n      }\n      initialData = data = {\n        annotationType: AnnotationEditorType.FREETEXT,\n        color: Array.from(fontColor),\n        fontSize,\n        value: (data.data.federStyle || data.data.federWidth || data.data.federWrap) && contentsObj?.str ? contentsObj.str : textContent.join(\"\\n\"),federStyle:data.data.federStyle||[],federWidth:data.data.federWidth||0,"
+  },
+  {
+    "new": "          defaultAppearanceData: {\n            fontSize,\n            fontColor\n          } = {},",
+    "file": "build/pdf.mjs",
+    "old": "          defaultAppearanceData: {\n            fontSize,\n            fontColor\n          },"
+  },
+  {
+    "new": "        // A PDF InkList is a polyline, not sampled Bezier control points.\n        // Preserve its corners when no exact serialized curves were supplied.\n        let [x1, y1] = point;\n        line.set([NaN, NaN, NaN, NaN, x1, y1], 0);\n        for (let i = 2; i < len; i += 2) {\n          const x2 = point[i], y2 = point[i + 1];\n          const dx = (x2 - x1) / 3, dy = (y2 - y1) / 3;\n          line.set([x1 + dx, y1 + dy, x1 + 2 * dx, y1 + 2 * dy, x2, y2], i * 3);\n          [x1, y1] = [x2, y2];\n        }",
+    "file": "build/pdf.mjs",
+    "old": "        let [x1, y1, x2, y2] = point.subarray(0, 4);\n        line.set([NaN, NaN, NaN, NaN, x1, y1], 0);\n        for (let i = 4; i <= len; i += 2) {\n          const j = Math.min(i, len - 2);\n          const x = point[j];\n          const y = point[j + 1];\n          line.set(Outline.createBezierPoints(x1, y1, x2, y2, x, y), (i - 2) * 3);\n          [x1, y1, x2, y2] = [x2, y2, x, y];\n        }"
+  },
+  {
+    "old": "    if (this.isAttachedToDOM) {\n      rect = this.div.getBoundingClientRect();\n    } else {\n      const {\n        currentLayer,\n        div\n      } = this;\n      const savedDisplay = div.style.display;\n      const savedVisibility = div.classList.contains(\"hidden\");\n      div.classList.remove(\"hidden\");\n      div.style.display = \"hidden\";\n      currentLayer.div.append(this.div);\n      rect = div.getBoundingClientRect();\n      div.remove();\n      div.style.display = savedDisplay;\n      div.classList.toggle(\"hidden\", savedVisibility);\n    }\n",
+    "new": "    const div = this.div, layer = this.currentLayer?.div;\n    if (!div || (!div.isConnected && !layer)) return;\n    const attached = div.isConnected;\n    const hidden = div.classList.contains(\"hidden\");\n    const hiddenAttribute = div.hidden;\n    const display = div.style.display, visibility = div.style.visibility;\n    const layerHidden = layer?.hidden;\n    try {\n      // Mouse mode hides attached editors after rendering their annotation.\n      // Undo/redo must measure the text, not a display:none zero rectangle.\n      div.classList.remove(\"hidden\");\n      div.hidden = false;\n      div.style.display = \"\";\n      div.style.visibility = \"hidden\";\n      if (layer) layer.hidden = false;\n      if (!attached) layer.append(div);\n      rect = div.getBoundingClientRect();\n    } finally {\n      if (!attached) div.remove();\n      div.style.display = display;\n      div.style.visibility = visibility;\n      div.hidden = hiddenAttribute;\n      div.classList.toggle(\"hidden\", hidden);\n      if (layer) layer.hidden = layerHidden;\n    }\n    if (!(rect.width > 0 && rect.height > 0 && parentWidth > 0 && parentHeight > 0)) return;\n",
+    "file": "build/pdf.mjs"
+  },
+  {
+    "old": "      this._uiManager.rebuild(this);\n      this.#setEditorDimensions();\n    };\n    this.addCommands({",
+    "new": "      this._uiManager.rebuild(this);\n      this.#setEditorDimensions();\n      if (this._uiManager.getMode() === 0 && this.annotationElementId) {\n        const annotation = this.parent?.getEditableAnnotation(this.annotationElementId);\n        if (annotation) {\n          this.renderAnnotationElement(annotation);\n          annotation.show();\n        }\n      }\n    };\n    this.addCommands({",
+    "file": "build/pdf.mjs"
+  },
+  {
+    "old": "    content.classList.add(\"federWrap\");",
+    "new": "    content.classList.toggle(\"federWrap\", !!this.federWidth);",
+    "file": "build/pdf.mjs"
+  },
+  {
+    "file": "build/pdf.worker.mjs",
+    "new": "      if (encoded.length > 1) {\n        throw new Error(\"Text konnte nicht gespeichert werden: Ein oder mehrere Unicode-Zeichen werden von der PDF-Schrift nicht unterstützt. Änderungen bleiben offen; bitte ersetze die nicht unterstützten Zeichen.\");\n      }",
+    "old": "      if (encoded.length > 1) {\n        return null;\n      }"
+  },
+  {
+    "new": "    this.viewParameters.rotation = pagesRotation;\n    // Scale/layout may have used the previous manager rotation.\n    // Refresh drawing placement only; preserve the serialized path geometry.\n    for (const editor of this.#allEditors.values()) {\n      if (editor.parent) editor.rotate();\n    }\n  }\n  #getAnchorElementForSelection",
+    "old": "    this.viewParameters.rotation = pagesRotation;\n  }\n  #getAnchorElementForSelection",
+    "file": "build/pdf.mjs"
+  }
+]

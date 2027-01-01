@@ -1,0 +1,189 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using System.IO.Compression;
+using System.Text.Json;
+using System.Diagnostics;
+
+internal sealed partial class FederWindow : UserControl {
+#if TEST
+    const string Profile="TestProfile";
+#else
+    const string Profile="Feder2";
+#endif
+    const string Origin="https://feder.local";
+    readonly WebView2 view=new(){Dock=DockStyle.Fill};
+    internal string? FilePath;
+    internal string? Position;
+    internal bool Changed;
+    readonly Desk desk;
+    bool started,ready,picking;
+    internal TabGroup? Group;
+    internal bool Started=>started;
+    static Task<CoreWebView2Environment>? sharedEnv;
+    static Task<string>? sharedAssets;
+    internal void Attach(string? path,string? pos){
+        FilePath=path;Position=pos;desk.RefreshTabs();desk.Schedule();
+        if(ready&&path!=null)OpenBlank(path);
+    }
+    void SetReady(){
+        MemoryTarget(!Visible);
+        ready=true;
+        if(FilePath!=null)OpenBlank(FilePath);
+        if(desk.tabs.Contains(this))desk.Prepare();
+    }
+    #if TEST
+    readonly string root=Path.Combine(Environment.CurrentDirectory,"test-state");
+#else
+    readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FederPDF");
+#endif
+    int saving;
+    internal FederWindow(Desk owner,string? path,string? spot=null){
+        desk=owner;FilePath=path;Position=spot;
+        Dock=DockStyle.Fill;BackColor=Color.FromArgb(22,30,35);
+        Controls.Add(view);
+    }
+    void MemoryTarget(bool low){if(IsDisposed||view.CoreWebView2==null)return;try{view.CoreWebView2.MemoryUsageTargetLevel=low?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}catch(System.Runtime.InteropServices.COMException){}}
+    internal void DeactivateTool(){if(ready&&!IsDisposed){Reply(new{action="deactivate"});MemoryTarget(true);}}
+    internal async void Wake(){
+        if(started){
+            if(ready){MemoryTarget(false);view.Focus();Reply(new{action="activate"});if(desk.tabs.Contains(this))desk.Prepare();}
+            return;
+        }
+        started=true;
+        try{await StartViewer();}
+        catch(Exception ex){if(!IsDisposed)MessageBox.Show(desk,ex.Message,"Feder PDF");}
+    }
+    internal async Task<bool> CanClose(bool automatic=false){
+        if(!started||!ready||view.CoreWebView2==null)return !Changed;
+        if(!await WaitIdle())return false;
+        var state=await view.ExecuteScriptAsync("window.federTabState?.()");
+        if(state=="null")return !Changed;
+        using var info=JsonDocument.Parse(state);
+        var status=info.RootElement;
+        if(status.GetProperty("spot").ValueKind==JsonValueKind.Object)Position=status.GetProperty("spot").GetRawText();
+        if(!status.GetProperty("dirty").GetBoolean())return true;
+        if(automatic){
+            await view.ExecuteScriptAsync("window.federSave()");
+            return await WaitIdle()&&await view.ExecuteScriptAsync("window.federDirty?.()")=="false";
+        }
+        var answer=MessageBox.Show(desk,"Änderungen in „"+Path.GetFileName(FilePath)+"“ vor dem Schließen speichern?","Feder PDF",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+        if(answer==DialogResult.Cancel)return false;
+        if(answer==DialogResult.No)return true;
+        await view.ExecuteScriptAsync("window.federSave()");
+        return await WaitIdle()&&await view.ExecuteScriptAsync("window.federDirty?.()")=="false";
+    }
+    async Task<bool> WaitIdle(){
+        for(int i=0;i<300;i++){
+            if(saving==0&&await view.ExecuteScriptAsync("window.federBusy?.()")!="true")return true;
+            await Task.Delay(100);
+        }
+        MessageBox.Show(desk,"Speichern läuft noch. Bitte erneut schließen, sobald die Datei gespeichert ist.");return false;
+    }
+    internal Task<string> Run(string js)=>view.ExecuteScriptAsync(js);
+    string Assets(){
+#if TEST
+        var bench=Path.Combine(Environment.CurrentDirectory,"benchmark-site");if(File.Exists(Path.Combine(bench,"web","viewer.html")))return bench;
+#endif
+        Directory.CreateDirectory(root);
+        string dir=Path.Combine(root,typeof(FederWindow).Module.ModuleVersionId.ToString());
+        lock(typeof(FederWindow))if(!Directory.Exists(dir)){
+            string temp=dir+Guid.NewGuid();
+            using var zip=typeof(FederWindow).Assembly.GetManifestResourceStream("site.zip")!;
+            ZipFile.ExtractToDirectory(zip,temp);
+            try{Directory.Move(temp,dir);}catch(IOException) when(Directory.Exists(dir)){Directory.Delete(temp,true);}
+        }
+        return dir;
+    }
+    internal async void OpenBlank(string path){
+        if(picking||current!=null)return;
+        picking=true;FilePath=path;desk.RefreshTabs();desk.Schedule();
+        try{await Pick(path);}
+        catch(Exception ex){if(!IsDisposed){FilePath=null;desk.RefreshTabs();MessageBox.Show(desk,ex.Message,"Feder PDF");}}
+        finally{picking=false;}
+    }
+    async Task StartViewer(){
+        var assets=sharedAssets??=Task.Run(Assets);
+        // The mapped virtual host is local. Skip the .local DNS delay on each navigation.
+        var env=await (sharedEnv??=CoreWebView2Environment.CreateAsync(null,Path.Combine(root,Profile),new(){Language="de-DE",AdditionalBrowserArguments="--host-resolver-rules=\"MAP feder.local ~NOTFOUND\""}));
+        if(IsDisposed)return;
+        await view.EnsureCoreWebView2Async(env);if(IsDisposed)return;
+        var c=view.CoreWebView2;
+        c.SetVirtualHostNameToFolderMapping("feder.local",await assets,CoreWebView2HostResourceAccessKind.Deny);
+        c.Settings.IsZoomControlEnabled=false;
+        c.Settings.IsPinchZoomEnabled=true;
+        c.Settings.AreDevToolsEnabled=false;
+        // Editable text uses WebView2's native spelling suggestions.
+        // The viewer keeps its own menus everywhere else.
+        c.Settings.AreDefaultContextMenusEnabled=true;
+        c.ContextMenuRequested+=(_,e)=>{
+#if TEST
+            File.AppendAllText("qa32.log","Context menu editable="+e.ContextMenuTarget.IsEditable+"; items="+string.Join(",",e.MenuItems.Select(i=>i.Name+":"+i.Label))+"\n");e.Handled=true;
+#else
+            if(!e.ContextMenuTarget.IsEditable)e.Handled=true;
+#endif
+        };
+        c.DocumentTitleChanged+=(_,_)=>{Changed=c.DocumentTitle.StartsWith("*");desk.RefreshTabs();};
+        bool navigated=false;
+        void External(string url){
+            if(!Uri.TryCreate(url,UriKind.Absolute,out var u)||u.Scheme is not ("https" or "http")||u.Host=="feder.local")return;
+            BeginInvoke(new Action(()=>{
+                if(MessageBox.Show(desk,"Link im Browser öffnen?\n"+u,"Feder",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                try{
+                    var brave=new[]{Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}
+                        .Select(f=>Path.Combine(Environment.GetFolderPath(f),"BraveSoftware","Brave-Browser","Application","brave.exe")).FirstOrDefault(File.Exists);
+                    if(brave!=null){var start=new ProcessStartInfo(brave){UseShellExecute=false};start.ArgumentList.Add(u.AbsoluteUri);Process.Start(start);}
+                    else Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});
+                }catch(Exception err){MessageBox.Show(desk,err.Message,"Link konnte nicht geöffnet werden");}
+            }));
+        }
+        c.NavigationStarting+=(_,e)=>{
+            if(navigated||e.Uri!=Origin+"/web/viewer.html?file="){e.Cancel=true;if(e.IsUserInitiated)External(e.Uri);return;}
+            navigated=true;
+        };
+        c.NewWindowRequested+=(_,e)=>{e.Handled=true;if(e.IsUserInitiated)External(e.Uri);};
+        c.DownloadStarting+=Save;
+        c.WebMessageReceived+=(_,e)=>{
+            Receive(e);
+        };
+        var url=Origin+"/web/viewer.html?file=";
+        c.Settings.AreBrowserAcceleratorKeysEnabled=false;
+#if TEST
+        await c.AddScriptToExecuteOnDocumentCreatedAsync("window.errors=[];window.onerror=(m,f,l)=>errors.push(m+' '+l);window.onunhandledrejection=e=>errors.push(String(e.reason));console.error=(...a)=>errors.push(a.join(' '))");
+#endif
+        c.Navigate(url);
+#if TEST
+        // The tab host runs the tests.
+#endif
+
+    }
+
+    void Save(object? sender,CoreWebView2DownloadStartingEventArgs e){
+        var def=e.GetDeferral();saving++;e.Handled=true;
+        BeginInvoke(new Action(()=>{
+            try{
+                var op=e.DownloadOperation;
+                var name=Path.GetFileName(e.ResultFilePath);
+                using var dlg=new SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(name)+" - bearbeitet.pdf",Filter="PDF-Datei|*.pdf",DefaultExt="pdf",OverwritePrompt=true};
+                if(!name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)){dlg.Filter="Alle Dateien|*.*";dlg.FileName=name;dlg.DefaultExt="";}
+                if(dlg.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;saving--;return;}
+                var target=dlg.FileName;
+                if(string.Equals(target,current,StringComparison.OrdinalIgnoreCase)){e.Cancel=true;saving--;MessageBox.Show("Zum Speichern im Original Strg+S verwenden.");return;}
+                string tmp=Path.Combine(Path.GetDirectoryName(target)!,"Feder-"+Guid.NewGuid()+".tmp");
+                e.ResultFilePath=tmp;
+                bool done=false;
+                op.StateChanged+=(_,_)=>{
+                    if(done||op.State==CoreWebView2DownloadState.InProgress)return;
+                    done=true;saving--;
+                    try{
+                        if(op.State!=CoreWebView2DownloadState.Completed)throw new IOException(op.InterruptReason.ToString());
+                        File.Move(tmp,target,true);
+                        
+                    }catch(Exception ex){MessageBox.Show(this,ex.Message,"Speichern fehlgeschlagen");}
+                };
+            }catch(Exception ex){saving--;e.Cancel=true;MessageBox.Show(ex.Message);}
+            finally{def.Complete();}
+        }));
+    }
+}
+
+

@@ -1,0 +1,27 @@
+[
+  {
+    "new": "function groupStart(e){\n // Right-selection is independent of drawing mode: do not demote existing\n // annotations and rerender the PDF just to promote them again on release.\n if(e.button===2&&e.pointerType==='mouse'&&app.pdfDocument&&!cutting&&!block&&!batchBusy&&(viewer.contains(e.target)||groupBox.contains(e.target))&&!document.querySelector('dialog[open]')&&!e.target.closest?.('.freeTextEditor .internal[contenteditable=true],.federTextWidth,.federTextEdge')){\n  const page=groupBox.contains(e.target)&&members.length?app.pdfViewer.getPageView(members[0].pageIndex).div:e.target.closest?.('.page')\n  if(!page)return\n  resetToolSwitch();stop(e)\n  marquee={id:e.pointerId,index:+page.dataset.pageNumber-1,add:e.ctrlKey||e.shiftKey,x:e.clientX,y:e.clientY,preferHighlight:marker()||!!e.target.closest?.('.highlightAnnotation,.highlightEditor')}\n  return\n }",
+    "old": "function groupStart(e){\n if(e.button===2&&e.pointerType==='mouse'&&viewer.contains(e.target)&&app.pdfDocument&&!cutting&&!block&&!batchBusy){\n  resetToolSwitch()\n  if(!pickingMode())mouseMode()\n }",
+    "file": "web/feder.js"
+  },
+  {
+    "new": "  items.reverse();if(point&&g.preferHighlight)items.sort((a,b)=>Number(b.editorType===\"highlight\")-Number(a.editorType===\"highlight\"))\n  for(const ed of items){",
+    "old": "  for(const ed of items.reverse()){",
+    "file": "web/feder.js"
+  },
+  {
+    "new": "  if(!g.el&&Math.hypot(dx,dy)<5){\n   if(type==='pointerup'){stop(e);suppressMenu=performance.now()+350;selectArea({add:g.add,index:g.index,x,y,preferHighlight:g.preferHighlight},true)}\n   return\n  }",
+    "old": "  if(!g.el&&Math.hypot(dx,dy)<5)return",
+    "file": "web/feder.js"
+  },
+  {
+    "old": "  toggleEditingMode(isEditing) {\n    this.#isEditing = isEditing;",
+    "new": "  toggleEditingMode(isEditing) {\n    if (this.#isEditing === isEditing) return;\n    this.#isEditing = isEditing;",
+    "file": "web/viewer.mjs"
+  },
+  {
+    "old": "      this.cleanup();\n      for (const pageView of this._pages) {\n        pageView.toggleEditingMode(isEditing);",
+    "new": "      // The per-page transition below preserves annotation/editor layers. A\n      // generic cleanup here destroys those layers if rendering is in flight.\n      for (const pageView of this._pages) {\n        pageView.toggleEditingMode(isEditing);",
+    "file": "web/viewer.mjs"
+  }
+]

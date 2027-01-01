@@ -1,0 +1,42 @@
+[
+  {
+    "old": "    const hasEqualPageSizes = this.pagesOverview.every(size => size.width === width && size.height === height);\n    if (!hasEqualPageSizes) {\n      console.warn(\"Not all pages have the same size. The printed result may be incorrect!\");\n    }\n    this.pageStyleSheet = new CSSStyleSheet();\n    this.pageStyleSheet.replaceSync(`@page { size: ${width}pt ${height}pt;}`);",
+    "new": "    const hasEqualPageSizes = this.pagesOverview.every(size => size.width === width && size.height === height);\n    this.pageStyleSheet = new CSSStyleSheet();\n    let rules=`@page { size: ${width}pt ${height}pt;}`;\n    if(!hasEqualPageSizes&&!this.pdfDocument.isPureXfa){\n      const sizes=new Map();\n      this.federPageNames=this.pagesOverview.map(({width,height})=>{\n        const key=`${width}:${height}`;\n        if(!sizes.has(key)){const name=`federPaper${sizes.size}`;sizes.set(key,name);rules+=`\\n@page ${name} { size: ${width}pt ${height}pt; margin:0; }`;}\n        return sizes.get(key);\n      });\n    }\n    this.pageStyleSheet.replaceSync(rules);",
+    "file": "web/viewer.mjs"
+  },
+  {
+    "old": "    wrapper.className = \"printedPage\";\n    wrapper.append(img);",
+    "new": "    wrapper.className = \"printedPage\";\n    if(this.federPageNames){\n      wrapper.style.page=this.federPageNames[this.currentPage];\n      const {width,height}=this.pagesOverview[this.currentPage];\n      wrapper.style.width=`${width}pt`;wrapper.style.height=`${height}pt`;\n    }\n    wrapper.append(img);",
+    "file": "web/viewer.mjs"
+  },
+  {
+    "old": "      const viewport = pageView.pdfPage.getViewport({\n        scale: 1\n      });\n      const orientation = isPortraitOrientation(viewport);",
+    "new": "      const federRotation=window.federPrintRotation;\n      const viewport = pageView.pdfPage.getViewport({\n        scale: 1,\n        ...(Number.isFinite(federRotation)?{rotation:(pageView.pdfPage.rotate+federRotation)%360}:{})\n      });\n      const orientation = isPortraitOrientation(viewport);",
+    "file": "web/viewer.mjs"
+  },
+  {
+    "old": "      } else if (this.enablePrintAutoRotate && orientation !== initialOrientation) {",
+    "new": "      } else if (!Number.isFinite(federRotation)&&this.enablePrintAutoRotate && orientation !== initialOrientation) {",
+    "file": "web/viewer.mjs"
+  },
+  {
+    "new": "  hasStructuralChanges() {\n    const mapper=this.#pagesMapper;\n    if(!mapper?.hasBeenAltered())return false;\n    if(mapper.pagesNumber!==this.pdfDocument?.numPages)return true;\n    // Copy/cancel and deleting then undoing may initialize the mapper without\n    // changing page content/order. Only a non-identity mapping needs a save.\n    for(let i=1;i<=mapper.pagesNumber;i++)if(mapper.getPageId(i)!==i)return true;\n    return false;\n  }",
+    "old": "  hasStructuralChanges() {\n    return this.#pagesMapper?.hasBeenAltered() || false;\n  }",
+    "file": "web/viewer.mjs"
+  },
+  {
+    "old": "  return Promise.all([pdfDocument.getPage(pageNumber), printAnnotationStoragePromise]).then(function ([pdfPage, printAnnotationStorage]) {",
+    "file": "web/viewer.mjs",
+    "new": "  return Promise.all([activeServiceOnEntry.federPageViews?.[activeServiceOnEntry.currentPage]||pdfDocument.getPage(pageNumber), printAnnotationStoragePromise]).then(function ([pdfPage, printAnnotationStorage]) {"
+  },
+  {
+    "old": "    this.federPages = window.federPrintPages; this.pagesOverview = this.federPages ? this.federPages.map(n=>pagesOverview[n-1]) : pagesOverview;",
+    "file": "web/viewer.mjs",
+    "new": "    this.federPages = window.federPrintPages; this.pagesOverview = this.federPages ? this.federPages.map(n=>pagesOverview[n-1]) : pagesOverview;\n    if(Number.isFinite(window.federPrintRotation)){\n      const viewer=window.PDFViewerApplication.pdfViewer;\n      this.federPageViews=(this.federPages||Array.from({length:pagesOverview.length},(_,i)=>i+1)).map(n=>viewer.getPageView(n-1)?.pdfPage);\n    }"
+  },
+  {
+    "old": "    this.#updateThumbnails(currentPageNumber);\n    this.#updateCurrentPage(index + 1, true);\n    this.#thumbnailsPositions = null;\n    this.eventBus.dispatch(\"pagesedited\", {\n      source: this,\n      pagesMapper,\n      hasBeenCut: this.#isCut,\n      type: \"paste\"\n    });",
+    "file": "web/viewer.mjs",
+    "new": "    this.#updateThumbnails(currentPageNumber);\n    this.#thumbnailsPositions = null;\n    this.eventBus.dispatch(\"pagesedited\", {\n      source: this,\n      pagesMapper,\n      hasBeenCut: this.#isCut,\n      type: \"paste\"\n    });\n    this.#updateCurrentPage(index + 1, true);"
+  }
+]

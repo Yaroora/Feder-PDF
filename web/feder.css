@@ -1,0 +1,358 @@
+@media screen{
+body{overflow:hidden;--fed-h:52px}
+#outerContainer{height:calc(100% - var(--fed-h))}
+/* PDF.js replaces annotation nodes when modes change; they must not anchor the viewport. */
+#viewerContainer{overflow-anchor:none}
+#fed,#fed button,#welcome,#welcome button,#notice{font:600 14px "Segoe UI",sans-serif;box-sizing:border-box}
+#fed,#fed strong,#inks{display:flex;align-items:center}
+#fed{background:#123738;color:white;height:var(--fed-h);padding:0 16px;gap:4px;white-space:nowrap;user-select:none}
+#fed strong{font-size:19px;gap:6px;margin-right:16px;letter-spacing:-.6px}
+#fed button,#welcome button{border:0;cursor:pointer;color:inherit;background:transparent;padding:0 11px;height:34px;border-radius:7px}
+#fed button:hover{background:#305655}
+#fed button[aria-pressed=true]{background:#2c5e57;color:#a3ffdc}
+#fed .mint{background:#94eac8;color:#103333;margin-left:8px}
+#fed .mint:hover{background:#c1ffe9}
+#fed i{height:22px;border-left:1px solid #ffffff3b;margin:0 6px}
+#fed .space{flex:1}
+#welcome{display:none}
+.start #welcome{display:grid;position:absolute;inset:0;place-items:center;text-align:center;background:radial-gradient(ellipse at 50% 36%,#fcfdfc,#e2eeea);color:#123738}
+.start #mainContainer>.toolbar,.start #fed>:nth-child(n+4):not(#prefs,#open){display:none}
+#welcome h1{font:700 40px "Segoe UI";letter-spacing:-1.6px;margin:12px 0 8px}
+#welcome p{font:16px "Segoe UI";color:#526766;margin-bottom:28px}
+#welcome button{background:#123738;color:white;padding:0 22px;height:48px;border-radius:10px;font-size:16px}
+#welcome button:hover{background:#20534f}
+#welcome kbd{font:13px "Segoe UI";border:1px solid #ffffff55;border-radius:5px;padding:2px 6px;margin-left:12px}
+#notice{position:fixed;bottom:38px;left:50%;transform:translateX(-50%);padding:12px 24px;background:#123738;color:white;z-index:9999;border-radius:10px;pointer-events:none}
+#fed button,#tools button,#cutbar button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex-shrink:0}
+#fed button{padding:0 9px;height:36px}
+#fed svg:not(strong svg),#tools svg,#cutbar svg{width:18px;height:18px}
+#fed #palette{gap:3px;padding:0 5px}
+#palette b{width:17px;height:17px;border-radius:50%;border:2px solid #eee}
+#fed small{color:#acf0d6;font:12px "Segoe UI";margin:0 6px}
+#fed button:disabled{opacity:.45}
+.start #fed>:nth-child(n+3):not(#prefs,#open),#editorInkButton,#editorHighlightButton,#editorInkParamsToolbar,#editorHighlightParamsToolbar,#downloadButton,#editorCommentButton,#editorSignatureButton{display:none!important}
+#tools,#cutbar{position:fixed;top:54px;z-index:3000;padding:16px;border:1px solid #cddad7;border-radius:14px;box-shadow:0 8px 36px #10282733;background:white;color:#143434;font:14px "Segoe UI";width:240px;max-height:72vh;overflow:auto;box-sizing:border-box}
+#tools h3{font:600 16px "Segoe UI";margin:0 0 12px}
+#tools p{font:13px "Segoe UI";color:#5a6865;margin:6px 0 14px}
+#tools label{display:flex;gap:10px;align-items:center;margin:14px 0 7px}
+#tools output{margin-left:auto}
+#tools input,#tools select{accent-color:#147f64}
+#tools input[type=range],#tools select{width:100%}
+#tools select{color:#143434;background:white;height:32px;border:1px solid #cad5d2;border-radius:6px}
+#tools button,#cutbar button{background:#edf4f2;color:#163931;width:100%;border:none;border-radius:6px;padding:8px 4px;cursor:pointer;margin:2px 0;font:600 13px "Segoe UI"}
+#tools button:hover,#cutbar button:hover{background:#c9f5dd}
+#swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+#swatches button{height:32px;box-shadow:inset 0 0 0 1px #0002}
+#swatches button:is(.picked,:hover){outline:2px solid #167960;outline-offset:2px}
+.erase #viewerContainer *{cursor:crosshair!important}
+.erase #viewerContainer{touch-action:none}
+@media(max-width:1120px){#fed #status{display:none}#fed{gap:1px;padding:0 6px}#fed strong{margin-right:6px}}
+@media(max-width:950px){#fed button span{display:none}#fed i{margin:0 3px}}
+@media(max-width:640px){#fed strong,#fed i{display:none}#fed button{padding:0 6px}#fed{overflow-x:auto}}
+}
+@media print{#fed,#welcome,#notice,#tools,#cutbar,#cropframe,#sourceBox{display:none!important}}
+@media screen{
+.cutting .page,.cutting .page *{cursor:crosshair!important;touch-action:none;user-select:none}
+#cutbar{top:auto;bottom:22px;left:50%;transform:translateX(-50%);display:flex;width:max-content;max-width:96vw;align-items:center;gap:12px;padding:9px 13px}
+#cutbar button{width:auto;padding:8px 10px}
+#cutbar #accept{background:#14594c;color:white}
+#cutbar #accept:disabled{opacity:.5}
+#cropframe,#sourceBox{position:absolute;z-index:102;outline:2px dashed #e64c55;background:white;pointer-events:none}
+#cropframe{z-index:103;outline:2px dashed #008461;background:#19c5931a;pointer-events:auto;cursor:move!important}
+#cropframe.lifted{outline-style:solid;box-shadow:0 4px 16px #10343040}
+#cropframe b{position:absolute;transform:translate(-50%,-50%);width:10px;height:10px;background:white;border:2px solid #008461;border-radius:3px}
+#cropframe canvas{width:100%!important;height:100%!important;pointer-events:none}
+}
+@media screen{.inkEditor .basicColorPicker,.highlightEditor .colorPicker{display:none!important}#fed .mint{color:#103333}}
+@media screen{
+#fed{gap:2px;padding:0 12px}
+#fed button{padding:0 8px}
+#fed i{margin:0 4px}
+#fed strong{margin-right:10px}
+body.start #fed>:nth-child(n+2):not(#prefs,#open){display:none!important}
+body.start #fed #prefs{display:inline-flex!important;margin-left:auto}
+#secondaryToolbarToggle,#secondaryToolbar,#editorFreeText,#editorSignatureButton,#editorFreeTextParamsToolbar,.freeTextEditor .basicColorPicker,.freeTextEditor .colorPicker{display:none!important}
+#editorSignatureParamsToolbar{position:fixed;top:58px;right:68px;z-index:190}
+#fed #write{padding:0 12px}
+#fed svg,#welcome svg,.fmodal svg,#format svg{width:18px;height:18px;flex-shrink:0}
+#fed strong svg{width:26px;height:26px}
+@media(max-width:1320px){#fed #status{display:none}#fed button{padding:0 7px}}
+@media(max-width:1150px){#fed button span{display:none}#fed button{padding:0 9px}}
+@media(max-width:860px){#fed strong,#fed i{display:none}#fed button{padding:0 6px}#fed{overflow-x:auto}}
+#tools{z-index:6500}
+body.start #welcome{display:block!important;overflow:auto;background:#f4f7f6;text-align:left;color:#153837;z-index:5000}
+#welcome h1{margin:6px 0;font-size:38px}
+#welcome h2,.fmodal h2{font:650 21px "Segoe UI";letter-spacing:-.5px;margin:0}
+#welcome button,.fmodal button,#format button{display:inline-flex;gap:8px;align-items:center;justify-content:center;background:transparent;color:#1b4946;cursor:pointer;border:none;font:600 14px "Segoe UI";border-radius:8px;padding:9px 12px;height:auto}
+#welcome [hidden],.fmodal [hidden],#format[hidden]{display:none!important}
+#welcome button:hover,.fmodal button:hover,#format button:hover{background:#e2efea}
+.fmodal .solid{background:#14564b;color:white;padding:12px 18px}
+.fmodal .solid:hover{background:#0c3d38}
+#welcome .head,.fmodal .head,.fmodal footer{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap}
+dialog.fmodal{margin:auto;width:min(420px,80vw);background:white;border:none;padding:24px;border-radius:16px;color:#183c38;box-shadow:0 15px 85px #102c2750;font:14px "Segoe UI";max-height:82vh;overflow:auto}
+dialog.fmodal::backdrop{background:#112e2d65}
+.fmodal h3{font:600 16px "Segoe UI";margin:20px 0 7px;border-top:1px solid #dfebe6;padding-top:16px}
+.fmodal p{font:13px/1.45 "Segoe UI";color:#59736d;margin:10px 0}
+.fmodal label{display:block;margin:12px 0;font:500 14px "Segoe UI"}
+.fmodal .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fmodal :is(select,input:not([type=checkbox])),#format input{font:14px "Segoe UI";display:block;width:100%;box-sizing:border-box;background:#f8faf9;border-radius:7px;border:1px solid #c9dad6;color:#163931;margin-top:5px;padding:9px;min-width:0}
+.fmodal input[type=checkbox]{accent-color:#14564b;margin-right:6px}
+.fmodal footer{margin-top:20px}
+#notice{z-index:7000}
+#format{display:flex;flex-shrink:0;gap:4px;align-items:center;justify-content:center;height:46px;box-sizing:border-box;background:#fbfdfc;color:#153534;border-bottom:1px solid #ccdfd9}
+#format button{padding:6px}
+#format button.on{background:#ceeee1}
+#format input{width:68px;margin:0 6px;padding:6px}
+#format .textdot{width:18px;height:18px;box-shadow:inset 0 0 0 1px #0002;border-radius:50%}
+#format .textdot.on{outline:2px solid #227a65;outline-offset:1px}
+
+body.formatting #fed{height:52px}
+body.start #format{display:none!important}
+.annotationEditorLayer .freeTextEditor .internal[contenteditable=true],.annotationEditorLayer .freeTextEditor .internal[contenteditable=true] *{user-select:text!important;-webkit-user-select:text!important;cursor:text!important}
+.annotationEditorLayer .freeTextEditor .internal :is(b,strong){font-weight:700!important}
+.annotationEditorLayer .freeTextEditor .internal u{text-decoration:underline!important}
+.annotationEditorLayer .freeTextEditor .internal strike{text-decoration:line-through!important}
+#guide{position:fixed;top:42vh;left:20vw;z-index:151;width:min(640px,65vw);height:58px;background:#fffadbc9;border:1px solid #7b7555;border-radius:4px;box-shadow:0 3px 8px #0002;cursor:move;user-select:none;touch-action:none;color:#35413b;text-align:center;font:600 13px "Segoe UI"}
+#guide::before{content:"";display:block;height:18px;background:repeating-linear-gradient(90deg,#46493c 0 1px,transparent 1px 40px),repeating-linear-gradient(90deg,#7c806b 0 1px,transparent 1px 8px) left top/100% 9px no-repeat}
+#guide output{font:600 13px/32px "Segoe UI"}
+#guide button{position:absolute;top:21px;border:0;background:#fff9;color:#243c38;cursor:pointer;border-radius:5px;height:28px;width:35px}
+#turn{right:8px;cursor:crosshair!important}#turn svg{width:17px}#straight{left:8px}
+}
+@media print{#format,#guide,.fmodal,#strokePreview{display:none!important}}
+
+@media screen{
+body.start #fed strong{display:flex}
+#format{overflow-x:auto;justify-content:safe center}
+#format>*{flex-shrink:0}
+#guide{max-width:92vw}
+@media(min-width:1321px) and (max-width:1460px){#fed #status{display:none}}
+@media(min-width:1151px) and (max-width:1240px){#fed button{padding:0 5px}#fed #cut span{display:none}}
+#fed{overflow-x:auto;scrollbar-width:thin}
+#fed strong{flex-shrink:0}
+}
+@media screen{
+body.start #welcome{display:grid!important;text-align:center;background:radial-gradient(ellipse at 50% 36%,#fcfdfc,#e2eeea)}
+#landing svg{width:160px;height:144px}
+#landing h1{font-size:40px;margin:12px 0}
+#landing #landingOpen{background:#123738;color:white;padding:0 22px;height:48px;border-radius:10px;font-size:16px}
+#landing #landingOpen:hover{background:#20534f}
+body.start #fed #open{display:inline-flex!important}
+body.start #fed #open span{display:inline}
+#format{gap:6px;background:#f1f7f5}
+#format button{border-radius:6px}
+#format input{appearance:textfield;width:48px;text-align:center;margin:0 0 0 8px;padding:5px;background:white}
+#format input::-webkit-inner-spin-button{display:none}
+#format small{font:13px "Segoe UI";color:#4b6763;margin-right:10px}
+#format .textdot{width:17px;height:17px;border-radius:50%}
+#format .textdot:hover{outline:2px solid #8abbb1;outline-offset:1px}
+#format button.on{background:#c6e8dd;color:#085844}
+.freeTextEditor .editToolbar{display:none!important}
+#editorUndoBar{top:auto;bottom:24px;border:0;border-radius:10px;box-shadow:0 4px 20px #0003;--message-bar-bg-color:#123738;--message-bar-icon-color:#95ebce;--message-bar-fg-color:white;font:14px "Segoe UI";z-index:600}
+#editorUndoBar #editorUndoBarUndoButton{background:#95ebce;color:#123738;border:0;border-radius:6px;font:600 13px "Segoe UI"}
+#toolbarContainer .toolbarButton,#toolbarContainer select,#toolbarContainer input{border-radius:5px}
+#toolbarContainer .toolbarButton:not(:disabled){cursor:pointer}
+}
+@media screen {
+#toolbarViewer #pageCenter{position:absolute;left:50%;transform:translateX(-50%);gap:6px}
+#pageCenter #pageNumber{width:48px;text-align:center}
+#pageCenter #numPages{white-space:nowrap}
+#toolbarViewerRight{margin-left:auto}
+#toolbarViewerRight #toolbarViewerMiddle{margin-right:12px}
+@media(max-width:940px){#toolbarViewerRight #scaleSelectContainer{max-width:88px}#toolbarViewerRight #toolbarViewerMiddle{margin-right:2px}}
+@media(max-width:700px){#toolbarViewerRight #scaleSelectContainer,#previous,#next,#previous+.splitToolbarButtonSeparator{display:none!important}}
+#format{position:fixed;top:52px;left:0;right:0;height:var(--toolbar-height,32px);z-index:5100;box-shadow:0 2px 6px #03151321;background:#eaf5f1}
+#format button{padding:4px}
+#format input{padding:2px 4px}
+#format button.textdot{padding:0}
+.drawingShapes #fed #pen{background:transparent;color:white}
+body.formatting #toolbarViewer{visibility:hidden}
+.annotationLayer .popupAnnotation,.annotationLayer .popup,.annotationLayer .textAnnotation,.commentButton,.commentPopup,#editorComment,#commentManagerDialog,.commentManager,.editToolbar .comment{display:none!important;pointer-events:none!important}
+.annotationEditorLayer.nonEditing .freeTextEditor{pointer-events:auto!important;cursor:grab!important}
+.annotationLayer .freeTextAnnotation,.freeTextEditor:not(:has([contenteditable=true])) *{cursor:grab!important}
+body.movingText,body.movingText *{cursor:grabbing!important}
+body .freeTextEditor.selectedEditor{box-shadow:none!important;border-color:transparent!important;outline:2px solid #209878!important;outline-offset:3px!important;border-radius:2px}
+@media(prefers-reduced-motion:no-preference){
+@keyframes federOpen{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+#format:not([hidden]),#tools:not([hidden]),#shapeBar:not([hidden]){animation:federOpen 125ms ease-out}
+#fed button,#format button,#shapeBar button{transition:color .12s,background-color .12s,scale .12s}
+#fed button:active,#shapeBar button:active,#format button:active{scale:.94}
+}
+}
+@media screen{
+#shapeBar:not([hidden]){display:flex;gap:6px;align-items:center;position:fixed;left:0;right:0;top:52px;height:var(--toolbar-height,32px);z-index:5100;background:#eaf5f1;justify-content:safe center;overflow-x:auto;scrollbar-width:thin}
+#shapeBar button{color:#174741;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;padding:4px;cursor:pointer;background:none;flex-shrink:0}
+#shapeBar button[hidden],.start #shapeBar{display:none!important}
+#shapeBar button:hover,#shapeBar button.on{background:#b9e8da}
+#shapeBar svg{width:17px;height:17px}
+#shapeBar input{width:80px;accent-color:#167b60}
+#shapeBar output{font:600 12px "Segoe UI";width:18px;color:#164641}
+#shapeBar .shapeDot{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002}
+#shapeBar .shapeDot.on{outline:2px solid #227a65;outline-offset:1px}
+.shapePreview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:120}
+.drawingShapes #toolbarViewer{visibility:hidden}
+.drawingShapes .page *{cursor:crosshair!important}
+@media(max-width:1390px){#fed #status{display:none}#fed button{padding-inline:5px}}
+@media(max-width:1190px){#fed button span{display:none}}
+}
+@media print{#shapeBar,.shapePreview{display:none!important}}
+@media screen{
+.editToolbar,.deleteButton,.altText,.altTextButton,#imageAltTextSettings,#altTextSettingsButton{display:none!important}
+#tools input.numWidth,#shapeBar input.numWidth{font:600 13px "Segoe UI";background:white;color:#143b38;border-radius:6px;border:1px solid #b5d3c9;height:24px;width:42px;text-align:center;padding:0 2px}
+#tools input.numWidth{margin-left:auto}
+.numWidth::-webkit-inner-spin-button{display:none}
+#objectBox{position:absolute;box-sizing:border-box;z-index:130;border:1px solid #098268;border-radius:4px;cursor:move;pointer-events:auto;touch-action:none;box-shadow:0 0 0 1px #ffffffb0}
+#objectBox i{position:absolute;transform:translate(-50%,-50%);width:10px;height:10px;background:white;border-radius:50%;border:2px solid #08795f;box-sizing:border-box;touch-action:none}
+#objectBox i::after{content:"";position:absolute;inset:-6px}
+#objectBox i:hover{background:#9df0d2}
+body.objectSelected .page #objectBox{cursor:move!important}
+body.objectSelected .page #objectBox i{cursor:var(--grip,grab)!important}
+body.objectSelected .inkEditor .resizers,body.objectSelected .inkEditor::before{display:none!important}
+body.objectSelected .inkEditor.selectedEditor{border-color:transparent!important;outline:none!important}
+body.objectSelected #shapeBar button[id^="draw_"]{display:none}
+body.objectSelected .page *:not(#objectBox,i){cursor:default!important}
+#fed #mouse[aria-pressed=true]{background:#2c5e57;color:#a3ffdc}
+@media(prefers-reduced-motion:no-preference){
+#objectBox{animation:pickObject .13s ease-out}
+#objectBox i{transition:background .12s,scale .12s}
+#objectBox i:hover{scale:1.14}
+@keyframes pickObject{from{opacity:0}to{opacity:1}}
+}
+}
+@media print{#objectBox{display:none!important}}
+
+@media screen{
+body.auxSelected #editorStampParamsToolbar,body.auxSelected #editorSignatureParamsToolbar{display:none!important}
+body.auxSelected #fed #mark{background:none;color:white}
+body.objectSelected #objectBox i{cursor:var(--grip,grab)!important}
+#shapeBar .numWidth:focus,#tools .numWidth:focus{outline:2px solid #33977d;outline-offset:0}
+}
+@media screen {
+#viewerContainer.centerSingle #viewer{min-height:100%;display:flex;flex-direction:column;justify-content:safe center;align-items:stretch;box-sizing:border-box}
+#viewerContainer.centerSingle #viewer>.page{flex:none}
+#objectBox{z-index:200000!important;touch-action:none;user-select:none;background:rgba(9,130,104,.025)}
+body.objectSelected .page .inkEditor.selectedEditor,body.objectSelected .page .inkEditor.selectedEditor *{pointer-events:none!important}
+#shapeBar label{color:#184741;font:600 12px "Segoe UI";margin:0 3px 0 7px}
+#shapeBar .numWidth{margin-right:6px}
+#fed #write {min-width:128px}
+#write svg:first-child,#write.savedNow svg:nth-child(2){display:none}
+#write.savedNow svg:first-child{display:block}
+#fed #write.savedNow{background:#bcffdd}
+@keyframes saveMark{0%{transform:scale(.65);opacity:0}60%{transform:scale(1.18)}100%{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:no-preference){#write.savedNow svg:first-child{animation:saveMark .32s ease-out}}
+@media(max-width:1190px){#fed #write{min-width:36px}}
+#guide output{font-size:12px}
+}
+@media screen {
+#printDesk{margin:auto;padding:0;border:0;border-radius:17px;width:min(870px,94vw);height:min(618px,92vh);max-width:none;max-height:none;color:#153938;background:#fff;font:14px "Segoe UI";box-shadow:0 22px 80px #001d2066;color-scheme:light}
+#printDesk[open]{display:grid;grid-template-columns:min(304px,44%) 1fr}
+#printDesk::backdrop{background:#071d23a6}
+#printDesk section,#printDesk article{display:flex;flex-direction:column;padding:24px;min-height:0;min-width:0;overflow:auto}
+#printDesk article{background:#e5efec;align-items:center;gap:14px}
+#printDesk header,#printDesk strong,#printDesk button,#printDesk nav,#printDesk label{display:flex;gap:9px;align-items:center}
+#printDesk header{justify-content:space-between}
+#printDesk strong{background:#123738;padding:5px 12px 5px 8px;font-size:15px;color:white;border-radius:10px;gap:4px}
+#printDesk h2{font:650 28px "Segoe UI";margin:22px 0 3px}
+#printDesk p{color:#536967;line-height:1.45;overflow-wrap:anywhere}
+#printDesk fieldset{border:none;margin:24px 0 0;padding:0}
+#printDesk legend{font-weight:650;margin-bottom:10px}
+#printDesk label{height:34px;cursor:pointer}
+#printDesk input{accent-color:#067961}
+#printDesk #pdRange{border-radius:8px;padding:9px 12px;border:1px solid #c4d6d2;margin:6px 0;width:100%;box-sizing:border-box;background:white;color:#163937;font:inherit}
+#printDesk #pdRange[aria-invalid=true]{border-color:#ba553e}
+#printDesk #pdCount{color:#087460;font-weight:600;font-size:13px}
+#printDesk footer{margin-top:auto;padding-top:14px;font-size:13px}
+#printDesk button{justify-content:center;background:transparent;color:inherit;font:600 14px "Segoe UI";cursor:pointer;border:0;border-radius:9px;padding:8px}
+#printDesk button:disabled{opacity:.32;cursor:default}
+#printDesk button:hover:enabled{background:#cde3dc}
+#printDesk button svg{width:18px;height:18px}
+#printDesk #pdGo{background:#123738;color:white;width:100%;padding:12px;margin-top:14px}
+#printDesk #pdGo:hover:enabled{background:#086554}
+#printDesk nav{font-weight:600;font-size:13px;background:white;border-radius:11px;gap:16px}
+#pdBack svg{transform:rotate(180deg)}
+#pdPaper{display:grid;place-items:center;flex:1;min-height:0;width:100%;grid-template:100% / 100%}
+#pdPaper canvas{max-width:100%;max-height:100%;box-shadow:0 4px 18px #19383125;background:white}
+}
+
+@media screen {#viewerContainer,#viewerContainer *{touch-action:none!important}#viewerContainer{overscroll-behavior:contain}}
+
+@media screen {
+ #viewerContainer.rotatedFlow #viewer {
+  display:flex;flex-direction:column;overflow-anchor:none;padding-bottom:0;
+ }
+ #viewerContainer.rotatedFlow #viewer>.page {
+  flex:none;
+  /* Only the document edges need extra room for centering. */
+  --flow-edge:calc((var(--flow-height) - var(--flow-page-height)) / 2 - 9px);
+ }
+ #viewerContainer.rotatedFlow #viewer>.page:nth-child(1 of .page) {
+  margin-block-start:max(1px,var(--flow-edge));
+ }
+ #viewerContainer.rotatedFlow #viewer>.page:nth-last-child(1 of .page) {
+  margin-block-end:max(0px,var(--flow-edge));
+ }
+}
+@media screen {
+ #federLoad{position:absolute;inset:34px 0 0;background:#29292d;display:flex;align-items:center;justify-content:center;gap:13px;color:#e0efea;font:500 14px "Segoe UI";z-index:200002}
+ #federLoad[hidden]{display:none}
+ #federLoad::before{content:"";width:20px;height:20px;border:2px solid #63817d;border-top-color:#81efc8;border-radius:50%;animation:federSpin .9s linear infinite}
+ @keyframes federSpin{to{transform:rotate(360deg)}}
+ .federTextEdge{position:absolute;display:none;cursor:move;pointer-events:auto;touch-action:none;user-select:none;z-index:4}
+ .freeTextEditor:has(.internal[contenteditable=true])>.federTextEdge{display:block}
+ .federTextEdge[data-side=top]{left:-5px;right:-5px;top:-8px;height:8px}
+ .federTextEdge[data-side=bottom]{left:-5px;right:-5px;bottom:-8px;height:8px}
+ .federTextEdge[data-side=left]{top:0;bottom:0;left:-8px;width:8px}
+ .federTextEdge[data-side=right]{top:0;bottom:0;right:-8px;width:8px}
+ #multiBox,#marquee{position:fixed;box-sizing:border-box;border:1.5px solid #0b9678;border-radius:3px;background:#28c49c13;z-index:210000;touch-action:none;cursor:move;user-select:none}
+ #marquee{pointer-events:none;background:#2fcda42a}
+ #multiBox i{position:absolute;width:10px;height:10px;background:white;border:2px solid #07866c;box-sizing:border-box;border-radius:50%;transform:translate(-50%,-50%)}
+ #multiBox i:nth-child(1){left:0;top:0;cursor:nwse-resize}
+ #multiBox i:nth-child(2){left:100%;top:0;cursor:nesw-resize}
+ #multiBox i:nth-child(3){left:100%;top:100%;cursor:nwse-resize}
+ #multiBox i:nth-child(4){left:0;top:100%;cursor:nesw-resize}
+ .annotationEditorLayer .federChosen{outline:1px dashed #00896d88!important}
+ #viewerContainer:has(.federChosen) .annotationEditorLayer{cursor:default}
+ #viewerContainer .page .editToolbar{display:none!important}
+}
+
+@media screen{
+ #tools:has(#swatches){width:276px;padding:16px 19px}
+ #tools #swatches{display:grid;grid-template-columns:repeat(8,22px);gap:10px 0;justify-content:space-between;padding:2px 1px}
+ #tools #swatches button{border-radius:50%;padding:0;width:22px;height:22px;box-shadow:inset 0 0 0 1px #10393638;outline-offset:2px;transition:transform .12s}
+ #tools #swatches button:hover{transform:scale(1.08)}
+ #tools #swatches button.picked{outline:2px solid #158367}
+ #tools:has(#swatches) label{border-top:1px solid #dfebe6;padding-top:12px;margin:16px 0 0}
+ #tools #weight,#shapeBar #shapeWeight{width:54px;text-align:center;height:28px;font-weight:500}
+ #tools #weight::-webkit-inner-spin-button,#shapeWeight::-webkit-inner-spin-button{appearance:none}
+ #status{display:flex;flex-direction:column;text-align:right;line-height:1.3}
+ #status time{display:block;color:#e3f3ee;font-variant-numeric:tabular-nums}
+ body:not(.start) #fed #status{display:block;min-width:116px;white-space:nowrap}
+ @media(max-width:1390px){#fed #cut span,#fed #shapes span,#fed #rule span,#fed #textTool span{display:none}}
+ @media(max-width:1280px){#fed button span{display:none}}
+ @media(max-width:830px){body:not(.start) #fed #status{display:none}}
+ #keyGrid{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;row-gap:7px;margin:12px 0}
+ #keyGrid label{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0;font-size:13px}
+ #keyGrid input[type=text]{width:38px;text-align:center;margin:0;padding:6px;font-weight:600;cursor:pointer}
+ #keyGrid input:focus{outline:2px solid #18856a;background:#ebfbf3}
+ #settings summary{cursor:pointer;font-weight:600;padding:12px 0}
+ #settings details{border-block:1px solid #dfebe6;margin:14px 0}
+ #settings #keyWarning{color:#a13532}
+ #settings #keyWarning:empty{display:none}
+ #settings .keyActions{display:flex;justify-content:space-between;margin-bottom:12px}
+ #diagnostics{width:min(550px,80vw)}
+ #diagnostics pre{white-space:pre-wrap;user-select:text;background:#f1f7f5;padding:14px;border-radius:10px;max-height:45vh;overflow:auto;font:13px/1.65 Consolas,monospace}
+}
+
+/* Only width changes; PDF scale and text size are independent. */
+.annotationEditorLayer .freeTextEditor{box-sizing:border-box;width:max-content;max-width:calc(var(--feder-width-limit,20000px) * var(--total-scale-factor))!important}
+.annotationEditorLayer .freeTextEditor.federFixedWidth{width:calc(var(--feder-width) * var(--total-scale-factor))!important}
+.annotationEditorLayer .freeTextEditor .internal,.annotationLayer .annotationContent.freetext{min-width:0;white-space:pre-wrap!important;overflow-wrap:anywhere}
+.annotationLayer .annotationContent.freetext.federWrap{width:max(0px,calc(100% - 4px * var(--total-scale-factor) - 4px));max-width:100%;overflow:hidden}
+.federTextWidth{display:none;position:absolute;left:calc(100% + 9px);top:50%;transform:translateY(-50%);width:13px;height:13px;box-sizing:border-box;border:2px solid #209878;border-radius:50%;background:#fff;cursor:ew-resize;pointer-events:auto;touch-action:none;z-index:6}
+.freeTextEditor:is(.selectedEditor,:has(.internal[contenteditable=true]))>.federTextWidth{display:block}
+
+/* Superscripts/subscripts use the same metrics as PDF appearance streams. */
+.annotationEditorLayer .freeTextEditor .internal :is(sup,sub),
+.annotationLayer .annotationContent.freetext.federWrap :is(sup,sub){font-size:75%;line-height:0;position:relative}
+.annotationEditorLayer .freeTextEditor .internal sup,.annotationLayer .annotationContent.freetext.federWrap sup{vertical-align:super}
+.annotationEditorLayer .freeTextEditor .internal sub,.annotationLayer .annotationContent.freetext.federWrap sub{vertical-align:sub}
+#format :is(#superscript,#subscript){min-width:26px;font-family:"Segoe UI",sans-serif;font-size:15px}

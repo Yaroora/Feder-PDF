@@ -1,0 +1,39 @@
+{
+  "patch": "text-overflow-guard",
+  "entries": [
+    {
+      "new": "// Feder: reject newly generated appearances when wrapping would clip text.\nfunction federCheckTextFit(annotation,w,h,neededWidth,neededHeight){\n  if(!(annotation.federWrap||annotation.federWidth))return;\n  const tolerance=3, b=annotation.federPageBounds, r=annotation.rect;\n  let startOverflow=0;\n  if(Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&Array.isArray(r)&&r.length===4){\n    const iw=Math.max(0,Math.min(r[2],b[2])-Math.max(r[0],b[0]));\n    const ih=Math.max(0,Math.min(r[3],b[3])-Math.max(r[1],b[1]));\n    [w,h]=annotation.rotation%180?[Math.min(w,ih),Math.min(h,iw)]:[Math.min(w,iw),Math.min(h,ih)];\n    switch(annotation.rotation){\n      case 0:startOverflow=Math.max(b[0]-r[0],r[3]-b[3]);break;\n      case 90:startOverflow=Math.max(b[1]-r[1],b[0]-r[0]);break;\n      case 180:startOverflow=Math.max(r[2]-b[2],b[1]-r[1]);break;\n      case 270:startOverflow=Math.max(r[3]-b[3],r[2]-b[2]);break;\n    }\n  }\n  if(startOverflow>tolerance||neededHeight>h+tolerance||neededWidth>w+tolerance)\n    throw new Error(\"Text konnte nicht gespeichert werden: Textfeld passt nicht vollständig auf die Seite. Bitte verbreitern, Schrift verkleinern oder Text aufteilen. Änderungen bleiben offen.\");\n}\n// Feder: portable Unicode FreeText, using bundled licensed Liberation Sans TTF.",
+      "file": "build/pdf.worker.mjs",
+      "old": "// Feder: portable Unicode FreeText, using bundled licensed Liberation Sans TTF."
+    },
+    {
+      "new": "const rowHeight=fontSize*1.35,maxWidth=Math.max(1,...rows.map(r=>r.reduce((s,t)=>s+t.width,0)));federCheckTextFit(annotation,w,h,maxWidth,rowHeight*rows.length);const fit=wrap?1:Math.min(1,w/maxWidth,h/(rowHeight*rows.length));let base=fontSize*fit,lineHeight=rowHeight*fit,firstPoint,clipBox,matrix;",
+      "file": "build/pdf.worker.mjs",
+      "old": "const rowHeight=fontSize*1.35,maxWidth=Math.max(1,...rows.map(r=>r.reduce((s,t)=>s+t.width,0))),fit=wrap?1:Math.min(1,w/maxWidth,h/(rowHeight*rows.length));let base=fontSize*fit,lineHeight=rowHeight*fit,firstPoint,clipBox,matrix;"
+    },
+    {
+      "new": "    const totalHeight = lineHeight * lines.length;\n    federCheckTextFit(annotation,w,h,totalWidth,totalHeight);",
+      "file": "build/pdf.worker.mjs",
+      "old": "    const totalHeight = lineHeight * lines.length;"
+    },
+    {
+      "new": "      federWrap:true,\n      federPageBounds:[this.pageTranslation[0],this.pageTranslation[1],this.pageTranslation[0]+this.pageDimensions[0],this.pageTranslation[1]+this.pageDimensions[1]],",
+      "file": "build/pdf.mjs",
+      "old": "      federWrap:true,"
+    }
+  ],
+  "proof": [
+    {
+      "file": "build/pdf.mjs",
+      "after": "FE608E0C837208A892A838F2CF191A1C6AE3DF953351115C5C14037E802E5AAF",
+      "before": "702F974C4E817BEF2D00184F888C80D6DD195284BDAFF97447EDF1F761FE9BF5",
+      "exact": true
+    },
+    {
+      "file": "build/pdf.worker.mjs",
+      "after": "D0CDA327E6ECFFCF8206087D0AF896624CB301D18DE4D54D006EA6685EEDC489",
+      "before": "9C9871A6CC9F5C8AB489112FBF8BDF9CC0940C8A69A23D1730407374C8866066",
+      "exact": true
+    }
+  ]
+}

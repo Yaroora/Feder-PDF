@@ -1,0 +1,5 @@
+{
+  "old": "    this.cssTransform({});\n    this.annotationEditorLayer?.update(this.viewport);\n    this.reset({\n      keepAnnotationLayer: true,\n      keepAnnotationEditorLayer: true,\n      keepXfaLayer: true,\n      keepTextLayer: true,\n      keepCanvasWrapper: true,\n      preserveDetailViewState: true\n    });",
+  "file": "web/viewer.mjs",
+  "new": "    this.cssTransform({});\n    this.annotationEditorLayer?.update(this.viewport);\n    this.reset({\n      keepAnnotationLayer: true,\n      keepAnnotationEditorLayer: true,\n      keepXfaLayer: true,\n      keepTextLayer: true,\n      keepCanvasWrapper: true,\n      preserveDetailViewState: true,\n      keepFederAnnotationVisibility: rotation === null && optionalContentConfigPromise === null\n    });"
+}

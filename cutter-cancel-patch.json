@@ -1,0 +1,12 @@
+[
+  {
+    "file": "web/feder.js",
+    "old": " drag={x,y,id:e.pointerId,dir:inside?e.target.dataset.pos||'move':'se',start:{...box}}",
+    "new": " drag={x,y,id:e.pointerId,dir:inside?e.target.dataset.pos||'move':'se',start:{...box},fresh:!inside}"
+  },
+  {
+    "file": "web/feder.js",
+    "old": "for(const k of ['pointermove','pointerup','pointercancel'])window.addEventListener(k,e=>{\n if(!drag||drag.id!==e.pointerId)return\n e.stopImmediatePropagation();e.preventDefault()\n const [x,y]=point(e),{start:s,dir}=drag",
+    "new": "function cancelCropDrag(){\n if(!drag)return\n const g=drag;drag=null\n if(g.fresh){frame?.remove();frame=box=null;if($('accept'))$('accept').disabled=true}\n else{box={...g.start};paint()}\n}\nwindow.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId)cancelCropDrag()},true)\nwindow.addEventListener('blur',cancelCropDrag)\nfor(const k of ['pointermove','pointerup','pointercancel'])window.addEventListener(k,e=>{\n if(!drag||drag.id!==e.pointerId)return\n e.stopImmediatePropagation();e.preventDefault()\n if(k==='pointercancel'||k==='pointermove'&&!(e.buttons&1)){cancelCropDrag();return}\n const [x,y]=point(e),{start:s,dir}=drag"
+  }
+]

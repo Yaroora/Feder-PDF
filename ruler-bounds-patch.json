@@ -1,0 +1,12 @@
+[
+  {
+    "old": "function turn(a){\n angle=a;guide.style.transform='rotate('+a+'deg)'\n guide.querySelector('output').textContent=''\n}",
+    "file": "web/feder.js",
+    "new": "function fitGuide(){\n if(!guide)return\n const a=angle*Math.PI/180,c=Math.abs(Math.cos(a)),d=Math.abs(Math.sin(a))\n const top=Math.max(0,viewer.getBoundingClientRect().top),height=Math.max(1,innerHeight-top),h=guide.offsetHeight\n const before=guide.getBoundingClientRect()\n const usableWidth=Math.min(640,innerWidth*.65,c>1e-6?(innerWidth-d*h-2)/c:Infinity,d>1e-6?(height-c*h-2)/d:Infinity)\n guide.style.width=Math.max(80,usableWidth)+'px'\n const r=guide.getBoundingClientRect()\n const left=clamp((before.left+before.right-r.width)/2,0,Math.max(0,innerWidth-r.width))\n const y=clamp((before.top+before.bottom-r.height)/2,top,Math.max(top,innerHeight-r.height))\n guide.style.left=guide.offsetLeft+left-r.left+'px';guide.style.top=guide.offsetTop+y-r.top+'px'\n}\nwindow.addEventListener('resize',()=>{if(guide){cancelRulerGesture();fitGuide()}})\nfunction turn(a){\n angle=a;guide.style.transform='rotate('+a+'deg)';fitGuide()\n guide.querySelector('output').textContent=''\n}"
+  },
+  {
+    "old": "  else{guide.style.left=clamp(e.clientX-g.ox,32-guide.offsetWidth,innerWidth-32)+'px';guide.style.top=clamp(e.clientY-g.oy,viewer.getBoundingClientRect().top-18,innerHeight-30)+'px'}",
+    "file": "web/feder.js",
+    "new": "  else{guide.style.left=e.clientX-g.ox+'px';guide.style.top=e.clientY-g.oy+'px';fitGuide()}"
+  }
+]

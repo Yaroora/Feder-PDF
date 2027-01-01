@@ -1,0 +1,5 @@
+{
+  "old": " protected override void OnMouseMove(MouseEventArgs e){",
+  "new": " protected override void OnMouseMove(MouseEventArgs e){\r\n  if((down!=null||dragging||dragFromMax)&&(e.Button&MouseButtons.Left)==0)CancelDrag();",
+  "file": "Feder/Strip.cs"
+}

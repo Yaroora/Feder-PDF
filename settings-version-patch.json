@@ -1,0 +1,17 @@
+[
+  {
+    "new": "const FEDER_VERSION='5.10.2'\nlet members=[]",
+    "old": "let members=[]",
+    "file": "web/feder.js"
+  },
+  {
+    "new": "<span>Feder PDF '+FEDER_VERSION+'</span>",
+    "old": "<span>Feder PDF 5.10.2</span>",
+    "file": "web/feder.js"
+  },
+  {
+    "new": "<p>Feder '+FEDER_VERSION+'. Letzte Aktionen",
+    "old": "<p>Feder 5.9. Letzte Aktionen",
+    "file": "web/feder.js"
+  }
+]

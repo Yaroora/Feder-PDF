@@ -1,24 +1,37 @@
 # Feder PDF
 
-**Ein schlanker, kostenloser PDF-Editor für Windows.** Entwickelt für Schule, Studium und den Alltag: PDFs lesen, organisieren, markieren und direkt auf dem Dokument arbeiten.
+Feder is a lightweight PDF editor for Windows 10/11 (x64), designed for studying, annotating and organizing documents.
 
 ## Funktionen
 
-- Mehrere PDFs in Tabs öffnen und nach Fächern oder Projekten gruppieren
-- Schreiben mit Stift oder Maus, markieren und radieren
-- Textfelder mit Farbe, Schriftgrösse, Fett, Kursiv sowie Hoch- und Tiefstellung
-- Linien, Kreise, Rechtecke, Dreiecke und eigene Formen
-- Lineal, grafische Unterschriften, Auswahl und Verschieben von Anmerkungen
-- Lokales Autospeichern, Versionsverlauf und Druckvorschau
+- PDF-Tabs und farbige Gruppen mit gespeicherter Sitzung
+- Stift, Marker, Radierer, Formen, Lineal, Auswahl und Textfelder
+- Hoch- und tiefgestellte Zeichen und formatierte Zwischenablage
+- Speichern direkt in PDF-Dateien, Verlauf und Druck
+- GitHub-Updates mit einer Bestätigung vor der Installation
 
-## Installation und Updates
+## Download
 
-Die erste Veröffentlichung mit integriertem GitHub-Updater wird gerade vorbereitet. Sobald sie bereit ist, befindet sich der Windows-Installer unter [Releases](https://github.com/Yaroora/Feder-PDF/releases).
+Die Windows-Installationsdateien liegen unter [Releases](https://github.com/Yaroora/Feder-PDF/releases). Benötigt wird die Microsoft Edge WebView2 Runtime. Die EXE ist derzeit nicht digital signiert; die Versionsdownloads werden mit SHA-256 geprüft. Bestehende Dokumente bleiben lokal.
 
-Feder unterstützt Windows 10/11 (x64) mit aktueller Microsoft Edge WebView2 Runtime. Die App ist lokal nutzbar; PDFs und Benutzereinstellungen werden nicht in dieses Repository übertragen. Der geplante Updater fragt GitHub nach neuen Versionen ab, prüft Installer-Prüfsummen und startet die Installation erst nach deiner Zustimmung.
+## Build
 
-## Quellcode
+.NET 8 SDK, Windows x64, PowerShell.
 
-Der Quellcode wird für die Veröffentlichung vorbereitet. Er basiert auf .NET 8, WebView2, Mozilla PDF.js, pdf-lib und Lucide. Die jeweiligen Bibliothekslizenzen werden mitgeliefert.
+```powershell
+.\build.ps1
+```
 
-Fehler und Verbesserungsvorschläge können über [Issues](https://github.com/Yaroora/Feder-PDF/issues) gemeldet werden. Bitte keine privaten Dokumente, personenbezogenen Daten oder Zugangsdaten in öffentliche Bugreports laden.
+Die mitgelieferte site.zip enthält den eingebetteten Viewer. Um die PDF.js-Assets neu aufzubereiten, benötigst du zusätzlich Python 3.10 oder neuer:
+
+```powershell
+.\build.ps1 -Repack
+```
+
+## Datenschutz
+
+Feder verarbeitet PDF-Dateien lokal. Es fragt GitHub für verfügbare Programmversionen ab. Der Quellcode enthält keine Schlüssel, persönlichen Profile oder privaten Dokumente.
+
+## Lizenz
+
+Eigener Feder-Code: MIT (siehe LICENSE). PDF.js und weitere Fremdbibliotheken behalten ihre ursprünglichen Lizenzen (siehe THIRD-PARTY-NOTICES.md, LICENSE-PDFJS.txt und die beigefügten Lizenzdateien).

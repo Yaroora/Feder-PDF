@@ -1,0 +1,5 @@
+{
+  "file": "web/feder.js",
+  "new": "window.addEventListener('blur',cancelSelectionDrag)\r\nwindow.addEventListener('lostpointercapture',e=>{\n if(marquee?.id===e.pointerId||multiDrag?.id===e.pointerId)cancelSelectionDrag()\n},true)",
+  "old": "window.addEventListener('blur',cancelSelectionDrag)"
+}
