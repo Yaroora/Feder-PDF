@@ -109,10 +109,12 @@ final class FederTab: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         webView.navigationDelegate = self; webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         webView.translatesAutoresizingMaskIntoConstraints = false
-        titleObservation = webView.observe(\.title, options: [.new]) { [weak self] view, _ in
-            guard let self = self else { return }
-            self.changed = view.title?.hasPrefix("*") == true
-            self.owner?.refreshTabs()
+        titleObservation = webView.observe(\.title, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.changed = self.webView.title?.hasPrefix("*") == true
+                self.owner?.refreshTabs()
+            }
         }
         guard let base = owner.resourceServer.baseURL else { throw NSError(domain: "Feder", code: 2, userInfo: [NSLocalizedDescriptionKey: "Local viewer did not start."]) }
         var components = URLComponents(url: base.appendingPathComponent("web/viewer.html"), resolvingAgainstBaseURL: false)!

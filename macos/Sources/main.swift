@@ -1,5 +1,6 @@
 import AppKit
 
+@MainActor func launchFeder() {
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
 var testOutput: URL?
@@ -19,3 +20,6 @@ do {
     let alert = NSAlert(); alert.messageText = "Feder PDF could not start"; alert.informativeText = error.localizedDescription; alert.runModal()
     exit(1)
 }
+
+}
+MainActor.assumeIsolated { launchFeder() }
