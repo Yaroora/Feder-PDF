@@ -69,12 +69,31 @@ jobs:
             macos/dist/${{ matrix.arch }}/*.dmg
             macos/dist/${{ matrix.arch }}/SHA256SUMS.txt
           if-no-files-found: error
+      - name: Print synthetic native test failure report
+        if: failure()
+        env:
+          FEDER_QA: ${{ runner.temp }}/feder-qa
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path(os.environ['FEDER_QA']) / 'report.json'
+          if p.is_file():
+              print(json.dumps(json.loads(p.read_text()), indent=2))
+          else:
+              print('No native QA report produced.')
+          PY
       - name: Upload native test evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Feder-macOS-tests-${{ matrix.arch }}
-          path: ${{ runner.temp }}/feder-qa/
+          path: |
+            ${{ runner.temp }}/feder-qa/report.json
+            ${{ runner.temp }}/feder-qa/viewer.png
+            ${{ runner.temp }}/feder-qa/reopen.png
+            ${{ runner.temp }}/feder-qa/failure.png
+            ${{ runner.temp }}/feder-qa/diagnostics.json
           if-no-files-found: warn
 
   draft-prerelease:

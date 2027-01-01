@@ -35,6 +35,21 @@ test -f "$APP/Contents/Resources/site/web/viewer.html"
 # Keep the validated Windows web payload intact; overlay only Mac-specific adapter files.
 if [[ -d "$ROOT/macos/web" ]]; then /usr/bin/ditto "$ROOT/macos/web" "$APP/Contents/Resources/site/web"; fi
 test -f "$APP/Contents/Resources/site/web/mac-bridge.js"
+# PDF.js modules run in both document and worker realms; WKUserScript cannot
+# reach a worker's global object. Prefix the Mac-only compatibility prelude
+# independently in each exact packed module, without changing source archives.
+python3 - "$APP/Contents/Resources/site" <<'PY'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+prelude = (root / 'web/mac-polyfills.js').read_bytes()
+assert prelude.strip(), 'Missing compatibility prelude'
+for relative in ('web/viewer.mjs', 'build/pdf.mjs', 'build/pdf.worker.mjs'):
+    module = root / relative
+    original = module.read_bytes()
+    assert original.strip() and not original.startswith(b'#!'), relative
+    module.write_bytes(prelude + b'\n;\n' + original)
+    print('Injected Mac-only polyfill:', relative)
+PY
 cp "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-NOTICES.md" "$ROOT/LICENSE-PDFJS.txt" "$APP/Contents/Resources/"
 ICONSET="$DIST/Feder.iconset"
 mkdir -p "$ICONSET"

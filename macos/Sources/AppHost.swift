@@ -2,6 +2,9 @@ import AppKit
 import WebKit
 import Network
 
+private let federHostTesting = ProcessInfo.processInfo.arguments.contains("--self-test")
+private func federHostLog(_ message: String) { if federHostTesting { fputs("[Feder host] \(message)\n", stderr); fflush(stderr) } }
+
 // A loopback-only, read-only resource origin keeps PDF.js module workers on a real
 // HTTP origin. User PDFs never pass through this server.
 final class FederResourceServer {
@@ -23,10 +26,10 @@ final class FederResourceServer {
                 switch state {
                 case .ready:
                     guard let port = listener.port, let url = URL(string: "http://127.0.0.1:\(port.rawValue)/\(self.token)/") else { return }
-                    reported = true; self.baseURL = url
+                    reported = true; self.baseURL = url; federHostLog("resource listener ready; port=\(port.rawValue)")
                     DispatchQueue.main.async { completion(.success(url)) }
                 case .failed(let error):
-                    reported = true; DispatchQueue.main.async { completion(.failure(error)) }
+                    reported = true; federHostLog("listener failure: \(error)"); DispatchQueue.main.async { completion(.failure(error)) }
                 default: break
                 }
             }
@@ -59,6 +62,7 @@ final class FederResourceServer {
         let encoded = first[1].components(separatedBy: "?")[0]
         guard let decoded = encoded.removingPercentEncoding, decoded.hasPrefix("/\(token)/"), !decoded.contains("\0"), !decoded.contains("\\") else { respond(connection, status: "404 Not Found", body: Data()); return }
         let relative = String(decoded.dropFirst(token.count + 2))
+        if federHostTesting { federHostLog("HTTP \(first[0]) asset=\(relative)") }
         guard !relative.isEmpty, !relative.split(separator: "/").contains("..") else { respond(connection, status: "404 Not Found", body: Data()); return }
         let file = root.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
         guard file.path.hasPrefix(root.path + "/"), (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { respond(connection, status: "404 Not Found", body: Data()); return }
@@ -66,6 +70,7 @@ final class FederResourceServer {
         respond(connection, status: "200 OK", body: data, mime: types[file.pathExtension.lowercased()] ?? "application/octet-stream", head: first[0] == "HEAD")
     }
     private func respond(_ connection: NWConnection, status: String, body: Data, mime: String = "text/plain", head: Bool = false) {
+        if federHostTesting && status != "200 OK" { federHostLog("HTTP \(status)") }
         var packet = Data("HTTP/1.1 \(status)\r\nContent-Type: \(mime)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nConnection: close\r\n\r\n".utf8)
         if !head { packet.append(body) }
         connection.send(content: packet, completion: .contentProcessed { _ in connection.cancel() })
@@ -119,6 +124,7 @@ final class FederTab: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         guard let base = owner.resourceServer.baseURL else { throw NSError(domain: "Feder", code: 2, userInfo: [NSLocalizedDescriptionKey: "Local viewer did not start."]) }
         var components = URLComponents(url: base.appendingPathComponent("web/viewer.html"), resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "file", value: "")]
+        federHostLog("initial viewer load; file=\(url != nil), webview bounds=\(webView.bounds.size)")
         webView.load(URLRequest(url: components.url!))
     }
     func run(_ js: String, completion: ((Any?, Error?) -> Void)? = nil) { webView.evaluateJavaScript(js, completionHandler: completion) }
@@ -131,11 +137,15 @@ final class FederTab: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         if ready { owner?.bridge.open(url, in: self) }
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, owner?.resourceServer.permitsViewer(message.frameInfo.request.url) == true else { return }
+        let local = owner?.resourceServer.permitsViewer(message.frameInfo.request.url) == true
+        if federHostTesting, let body = message.body as? String { federHostLog("bridge message type=\(body.split(separator: ":", maxSplits: 1).first ?? "") main=\(message.frameInfo.isMainFrame) local=\(local) ready=\(ready)") }
+        guard message.frameInfo.isMainFrame, local else { return }
         owner?.bridge.handle(message.body, from: self)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if owner?.resourceServer.permitsViewer(navigationAction.request.url) == true { decisionHandler(.allow); return }
+        let permitted = owner?.resourceServer.permitsViewer(navigationAction.request.url) == true
+        federHostLog("navigation policy allowed=\(permitted), main=\(navigationAction.targetFrame?.isMainFrame == true), scheme=\(navigationAction.request.url?.scheme ?? "none")")
+        if permitted { decisionHandler(.allow); return }
         decisionHandler(.cancel)
         if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url { owner?.offerExternal(url) }
     }
@@ -143,7 +153,13 @@ final class FederTab: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url { owner?.offerExternal(url) }
         return nil
     }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { owner?.showError(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { federHostLog("provisional navigation error \((error as NSError).domain) \((error as NSError).code)"); owner?.showError(error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { federHostLog("navigation error \((error as NSError).domain) \((error as NSError).code)"); owner?.showError(error) }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard federHostTesting else { return }
+        federHostLog("navigation finished bounds=\(webView.bounds.size) ready=\(ready)")
+        run("JSON.stringify({state:document.readyState, bridge:typeof window.chrome?.webview,app:typeof window.PDFViewerApplication,save:typeof window.federSave,errors:window.federMacErrors||[]})") { value, error in federHostLog("document state: \(String(describing: value)); error: \(String(describing: error))") }
+    }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         owner?.showError(NSError(domain: "Feder", code: 3, userInfo: [NSLocalizedDescriptionKey: "The PDF viewer stopped. Your saved PDF is unchanged. Reopen the document to continue; unsaved edits may not have been saved."]))
     }

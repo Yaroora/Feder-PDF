@@ -18,7 +18,8 @@ final class FederBridge {
         guard let resources = bundle.resourceURL else { throw BridgeError.message("Application resources are missing.") }
         let testing = ProcessInfo.processInfo.arguments.contains("--self-test")
         let preferences = testing ? [:] : (UserDefaults.standard.dictionary(forKey: "FederWebPreferences") ?? [:])
-        return "globalThis.FEDER_MAC_TESTING=" + (testing ? "true" : "false") + ";globalThis.FEDER_MAC_PREFERENCES=" + json(preferences) + ";\n" + (try String(contentsOf: resources.appendingPathComponent("site/web/mac-bridge.js"), encoding: .utf8))
+        let polyfills = try String(contentsOf: resources.appendingPathComponent("site/web/mac-polyfills.js"), encoding: .utf8)
+        return polyfills + ";\n" + "globalThis.FEDER_MAC_TESTING=" + (testing ? "true" : "false") + ";globalThis.FEDER_MAC_PREFERENCES=" + json(preferences) + ";\n" + (try String(contentsOf: resources.appendingPathComponent("site/web/mac-bridge.js"), encoding: .utf8))
     }
     enum BridgeError: LocalizedError {
         case message(String)

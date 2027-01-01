@@ -40,8 +40,23 @@ final class FederSelfTest {
     }
     func require(_ tab: FederTab, _ expression: String, _ name: String, _ seconds: Double = 15) async throws {
         let ok = await wait(tab, expression, seconds)
-        record(ok, name)
+        if ok { record(true, name) }
+        else {
+            let diagnostic = await diagnostics(tab)
+            record(false, name, diagnostic)
+            await snapshot(tab, "failure.png")
+        }
         if !ok { throw NSError(domain: "FederSelfTest", code: 1, userInfo: [NSLocalizedDescriptionKey: name]) }
+    }
+    func diagnostics(_ tab: FederTab) async -> String {
+        let frame = tab.webView.frame
+        let url = tab.webView.url
+        let native = "ready=\(tab.ready) document=\(tab.document != nil) local=\(app.resourceServer.permits(url)) scheme=\(url?.scheme ?? "nil") frame=\(frame.width)x\(frame.height) loading=\(tab.webView.isLoading)"
+        let script = """
+        JSON.stringify({state:document.readyState,application:typeof window.PDFViewerApplication,bridge:typeof window.chrome?.webview,save:typeof window.federSave,file:typeof window.federFile,pages:window.PDFViewerApplication?.pdfDocument?.numPages??null,canvas:[...document.querySelectorAll('.page canvas')].map(c=>({w:c.width,h:c.height})),viewport:[innerWidth,innerHeight],toolbar:!!document.getElementById('fed'),error:document.querySelector('#notice')?.textContent?.slice(0,200),pdfError:document.querySelector('#errorMessage')?.textContent?.slice(0,200),errors:window.federMacErrors??[],scripts:[...document.scripts].map(s=>s.src.split('/').pop())})
+        """
+        do { return native + " web=" + String(describing: try await js(tab, script)) }
+        catch { return native + " diagnostic JS error=" + error.localizedDescription }
     }
     func snapshot(_ tab: FederTab, _ name: String) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -159,7 +174,7 @@ final class FederSelfTest {
             await snapshot(second, "reopen.png")
             app.selectTab(tab)
             record(app.activeTab === tab, "Native tab selection preserves original document")
-            let errors = try await js(tab, "window.__qaErrors")
+            let errors = try await js(tab, "[...(window.federMacErrors??[]),...(window.__qaErrors??[])]")
             record((errors as? [String])?.isEmpty == true, "No unhandled JavaScript errors during editing", String(describing: errors))
 
         } catch { record(false, "Suite interrupted", error.localizedDescription) }
