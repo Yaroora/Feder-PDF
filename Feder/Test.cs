@@ -115,6 +115,7 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="restore"){
      Log("tabs "+tabs.Count+" "+active!.Group?.Name+" "+active.Group?.ColorIndex+" "+active.Group?.Collapsed+" shared="+(tabs[0].Group==tabs[1].Group));
      Bar("restore32");SelectTab(tabs[0]);await Ready(active!);Bar("unfold32");
+   }else if(task=="layout5105"){ await TestTextLayout5105();
    }else if(task=="clipboard5104"){ await TestClipboard5104();await TestUpdateService();
    }else if(task=="rich510"){ await TestRich510();
    }else if(task=="web510"){ await TestWeb510();

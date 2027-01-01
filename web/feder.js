@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.4'
+const FEDER_VERSION='5.10.5'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{

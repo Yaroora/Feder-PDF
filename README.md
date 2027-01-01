@@ -1,37 +1,37 @@
 # Feder PDF
 
-Feder is a lightweight PDF editor for Windows 10/11 (x64), designed for studying, annotating and organizing documents.
+A free, open-source PDF editor for Windows. Made for reading, annotating and organizing documents without getting in the way.
 
-## Funktionen
+[Download the latest release](https://github.com/Yaroora/Feder-PDF/releases/latest)
 
-- PDF-Tabs und farbige Gruppen mit gespeicherter Sitzung
-- Stift, Marker, Radierer, Formen, Lineal, Auswahl und Textfelder
-- Hoch- und tiefgestellte Zeichen und formatierte Zwischenablage
-- Speichern direkt in PDF-Dateien, Verlauf und Druck
-- GitHub-Updates mit einer Bestätigung vor der Installation
+## Features
 
-## Download
+- Tabs and color-coded document groups
+- Pen, highlighter, eraser, ruler, shapes and text annotations
+- Rich text, including superscript and subscript
+- Selection, signatures, undo/redo, version history and autosave
+- Print preview and updates through GitHub
 
-Die Windows-Installationsdateien liegen unter [Releases](https://github.com/Yaroora/Feder-PDF/releases). Benötigt wird die Microsoft Edge WebView2 Runtime. Die EXE ist derzeit nicht digital signiert; die Versionsdownloads werden mit SHA-256 geprüft. Bestehende Dokumente bleiben lokal.
+## Installation
 
-## Build
+Download the Windows x64 installer from Releases. Feder requires the Microsoft Edge WebView2 Runtime. The installer is not code-signed yet.
 
-.NET 8 SDK, Windows x64, PowerShell.
+## Privacy
+
+Feder processes PDFs locally. The built-in updater checks this GitHub repository for new releases and downloads updates only when you choose to install them. Your documents are not uploaded.
+
+## Build from source
+
+Windows, .NET 8 SDK and PowerShell:
 
 ```powershell
 .\build.ps1
 ```
 
-Die mitgelieferte site.zip enthält den eingebetteten Viewer. Um die PDF.js-Assets neu aufzubereiten, benötigst du zusätzlich Python 3.10 oder neuer:
+To rebuild the bundled PDF.js viewer, install Python 3.10+ and run `.\build.ps1 -Repack`.
 
-```powershell
-.\build.ps1 -Repack
-```
+## License
 
-## Datenschutz
+Feder PDF is licensed under the MIT License. Forks, modifications and projects built on Feder are welcome. Please keep the original copyright and license notice, credit Feder PDF, and distinguish your fork from the official project.
 
-Feder verarbeitet PDF-Dateien lokal. Es fragt GitHub für verfügbare Programmversionen ab. Der Quellcode enthält keine Schlüssel, persönlichen Profile oder privaten Dokumente.
-
-## Lizenz
-
-Eigener Feder-Code: MIT (siehe LICENSE). PDF.js und weitere Fremdbibliotheken behalten ihre ursprünglichen Lizenzen (siehe THIRD-PARTY-NOTICES.md, LICENSE-PDFJS.txt und die beigefügten Lizenzdateien).
+Third-party components retain their own licenses. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

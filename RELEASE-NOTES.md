@@ -1,9 +1,7 @@
-## Erste Open-Source-Version
+## Feder PDF 5.10.5
 
-- Feder ist unter MIT-Lizenz verfügbar; Bibliothekslizenzen bleiben erhalten.
-- GitHub-Updateprüfung mit Bestätigung und SHA-256-Prüfsumme.
-- Formatierte Zwischenablage behält Hoch- und Tiefstellung.
-- Ein Leerzeichen beendet den Hoch-/Tiefstellmodus.
-- Einzelne Stiftpunkte bleiben beim Werkzeugwechsel und nach erneutem Öffnen sichtbar.
+- Fixed text being wrapped or clipped when leaving the text editor.
+- Recovered the full text of older Feder annotations with clipped PDF appearances.
+- Matched superscript and subscript sizing across editing modes.
 
-Windows 10/11 x64, Microsoft Edge WebView2 Runtime. Einmal den Installer ausführen; danach erscheinen neue Versionen in Feder. Der Installer ist noch nicht digital signiert.
+Windows 10/11 x64. Update from the built-in updater in Feder 5.10.4, or download the installer below.

@@ -356,3 +356,11 @@ body.objectSelected .page .inkEditor.selectedEditor,body.objectSelected .page .i
 .annotationEditorLayer .freeTextEditor .internal sup,.annotationLayer .annotationContent.freetext.federWrap sup{vertical-align:super}
 .annotationEditorLayer .freeTextEditor .internal sub,.annotationLayer .annotationContent.freetext.federWrap sub{vertical-align:sub}
 #format :is(#superscript,#subscript){min-width:26px;font-family:"Segoe UI",sans-serif;font-size:15px}
+
+/* Feder 5.10.5: use the same script metrics in editable and read-only text. */
+.annotationLayer .annotationContent.freetext :is(sup,sub){font-size:75%;line-height:0;position:relative}
+.annotationLayer .annotationContent.freetext sup{vertical-align:super}
+.annotationLayer .annotationContent.freetext sub{vertical-align:sub}
+.annotationLayer .annotationContent.freetext.federNaturalText{width:max-content!important;max-width:none;white-space:pre!important;overflow:visible}
+.annotationLayer .annotationContent.freetext.federRecoveredText{width:max-content;height:auto;white-space:pre-wrap!important;overflow:visible;line-height:1.35}
+.annotationLayer .annotationContent.freetext.federRecoveredText.federRecoveredFixed{width:100%}
