@@ -1,0 +1,55 @@
+name: Build release draft
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Validate tag and build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$') { throw 'Stable version tag required' }
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          [xml]$project = Get-Content -LiteralPath Feder/Feder.csproj
+          if ($project.Project.PropertyGroup.Version -ne $version) { throw 'Tag and project version differ' }
+          .\build.ps1
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          $app = Join-Path $PWD 'dist/Feder.exe'
+          $asset = Join-Path $PWD ('Feder_PDF_Setup_' + $version + '.exe')
+          if ((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne ($version + '.0')) { throw 'Unexpected app version' }
+          $assembly = [Reflection.Assembly]::LoadFile($asset)
+          $stream = $assembly.GetManifestResourceStream('Feder.exe')
+          if (!$stream) { throw 'Missing installer payload' }
+          try { $embedded = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) } finally { $stream.Dispose() }
+          if ($embedded -ne (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash) { throw 'Installer payload differs from build' }
+          $digest = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          $digest + '  ' + [IO.Path]::GetFileName($asset) | Set-Content -Encoding ascii SHA256SUMS.txt
+          Write-Output ('Verified installer: ' + $digest)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Feder-Windows-Installer
+          path: |
+            Feder_PDF_Setup_*.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Create release draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          gh release create $env:GITHUB_REF_NAME ("Feder_PDF_Setup_" + $version + ".exe") SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title ("Feder PDF " + $version) --notes-file RELEASE-NOTES.md
+          if ($LASTEXITCODE) { throw 'Draft creation failed' }
