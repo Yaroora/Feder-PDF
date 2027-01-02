@@ -17,7 +17,10 @@ partial class Desk {
   Need(Enumerable.Range(0,50).All(_=>first.Write(A))&&first.Writes==1&&first.WrittenBytes==A.Length&&first.Reads==reads&&At(A),"50 identical routine writes coalesced with zero per-attempt reads or writes");
   Log("SESSION NOOP FIXTURE attempts=50 avoided_write_bytes="+(50L*A.Length)+" avoided_writes=50");
   var rival=new SessionFile(target);
-  Need(rival.ReadInitial()!.SequenceEqual(A)&&first.Write(B)&&At(B),"two observed writers, first advances shared snapshot");
+  using(var reader=new FileStream(target,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
+   bool observed=rival.ReadInitial()!.SequenceEqual(A),wrote=first.Write(B);var held=new byte[A.Length];reader.ReadExactly(held);
+   Need(observed&&wrote&&held.SequenceEqual(A)&&At(B),"two observed writers, held reader keeps exact old snapshot while first advances shared file");
+  }
   Need(rival.Write(A)&&!rival.Write(C)&&!rival.Write(A,true)&&At(B)&&NoTemps(),"stale routine no-op never overwrites; changed or durable stale writer fails closed");
   using(var gate=new FileStream(target+".lock",FileMode.Open,FileAccess.ReadWrite,FileShare.None))
       Need(!first.Write(C)&&At(B)&&NoTemps(),"held cross-session gate prevents concurrent mutation");

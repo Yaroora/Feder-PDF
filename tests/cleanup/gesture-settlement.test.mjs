@@ -63,14 +63,20 @@ await test('explicit tool change or lost/cancelled pointer clears pending text p
  if(before){const old=textModel(before);old.ctx.invalidateModeIntent();assert.equal(old.ctx.textGesture,old.g)}
  assert.match(src,/if\(g\.doc!==app\.pdfDocument\|\|g\.manager!==ui\(\)\)\{cancelTextGesture\(g\);return\}/)
 })
-await test('unfinished shape lostcapture cancels, waypoints and still-held blur remain intact',()=>{
- const listenerCode=cut(src,"window.addEventListener('lostpointercapture',e=>{\n // A simple drag","window.addEventListener('keydown',e=>{\n if(!shapeKind)return")
- const listeners={},viewer={hasPointerCapture:()=>true}
- const ctx={viewer,draft:{id:7},shapeKind:'square',resetDraft(){ctx.draft=null},window:{addEventListener(k,fn){listeners[k]=fn}}}
+await test('normal shape release commits once; explicit cancel and released hover clear preview; waypoints survive',()=>{
+ const listenerCode=cut(src,"for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{\n const d=draft","window.addEventListener('keydown',e=>{\n if(!shapeKind)return")
+ const listeners={},viewer={contains:()=>true}
+ const newDraft=()=>({id:7,points:[[10,10]],last:[10,10],page:{clientWidth:200,clientHeight:200}})
+ let commits=0
+ const ctx={viewer,draft:newDraft(),shapeKind:'square',resetDraft(){ctx.draft=null},shapePoint:(_,e)=>[e.clientX,e.clientY],previewShape(){},stop(){},commitShape(){commits++;ctx.draft=null},window:{addEventListener(k,fn){listeners[k]=fn}}}
  vm.createContext(ctx);vm.runInContext(listenerCode,ctx)
- listeners.blur();assert.ok(ctx.draft);listeners.lostpointercapture({target:viewer,pointerId:7});assert.equal(ctx.draft,null)
- ctx.draft={id:7};ctx.shapeKind='waypoints';listeners.lostpointercapture({target:viewer,pointerId:7});listeners.blur();assert.ok(ctx.draft)
- ctx.shapeKind='circle';viewer.hasPointerCapture=()=>false;listeners.blur();assert.equal(ctx.draft,null)
+ const held={target:viewer,pointerId:7,pointerType:'mouse',buttons:1,clientX:40,clientY:30}
+ const release={...held,buttons:0}
+ listeners.pointermove(held);assert.ok(ctx.draft);listeners.lostpointercapture?.(release);listeners.blur?.();assert.ok(ctx.draft)
+ listeners.pointerup(release);listeners.lostpointercapture?.(release);assert.equal(commits,1);assert.equal(ctx.draft,null)
+ ctx.draft=newDraft();listeners.pointercancel(release);assert.equal(ctx.draft,null);assert.equal(commits,1)
+ ctx.draft=newDraft();listeners.pointermove(release);assert.equal(ctx.draft,null);assert.equal(commits,1)
+ ctx.shapeKind='waypoints';ctx.draft=newDraft();listeners.pointercancel(release);listeners.pointerup(release);listeners.lostpointercapture?.(release);assert.ok(ctx.draft);assert.equal(commits,1)
 })
 async function shapeSnapshot(s){
  const h=gate(),doc={},manager={getLayer:()=>layer,unselectAll(){}},d={index:0,points:[[10,10]],last:[40,30],view:{width:100,height:100,convertToPdfPoint:(x,y)=>[x,y]},page:{clientWidth:100,clientHeight:100}}

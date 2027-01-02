@@ -31,6 +31,7 @@ try{
 $mapping=@{'workload-long.pdf'="zoom-$Pages.pdf";'workload-dense.pdf'='zoom-dense24.pdf';'workload-small-1.pdf'='two-blank-pages.pdf';'workload-small-2.pdf'='two-blank-pages.pdf';'workload-small-3.pdf'='two-blank-pages.pdf'}
 $meta=@{pages=$Pages;repeats=$Repeats;builds=$builds;imageOS=$env:ImageOS;imageVersion=$env:ImageVersion;cpuCount=[Environment]::ProcessorCount;os=[Environment]::OSVersion.ToString();fixtures=@{}}
 foreach($name in $mapping.Keys){$f=Join-Path $fixtures $mapping[$name];$meta.fixtures[$name]=@{bytes=(Get-Item -LiteralPath $f).Length;sha256=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash}}
+$meta.baselineSidebarKnownWarning='ResizeObserver loop completed with undelivered notifications. 0'
 $meta.profilerSha=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'workload-profiler.js') -Algorithm SHA256).Hash
 $meta.preloadSha=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'zoom-preload.js') -Algorithm SHA256).Hash
 $meta|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $root 'metadata.json') -Encoding utf8
@@ -44,6 +45,7 @@ for($i=1;$i -le $Repeats;$i++){
   foreach($file in @('workload-profiler.js','zoom-preload.js')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $q}
   Set-Content -LiteralPath (Join-Path $q 'step32') -Value 'workload5112' -Encoding ascii
   Set-Content -LiteralPath (Join-Path $q 'workload.allow') -Value 'FEDER-SYNTHETIC-ONLY' -Encoding ascii
+  if($label -eq 'baseline'){Set-Content -LiteralPath (Join-Path $q 'workload-baseline.allow') -Value 'FEDER-SYNTHETIC-KNOWN-RESIZEOBSERVER' -Encoding ascii}
   Set-Content -LiteralPath (Join-Path $q 'workload-pages.txt') -Value $Pages -Encoding ascii
   $watch=[Diagnostics.Stopwatch]::StartNew()
   $child=Start-Process -FilePath ($executables[$label]) -WorkingDirectory $q -WindowStyle Hidden -PassThru

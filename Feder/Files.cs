@@ -28,7 +28,11 @@ partial class FederWindow{
 #if TEST
             beforeLimitsReplace?.Invoke();
 #endif
-            File.Move(temp,path,true);
+            // Windows Move(overwrite:true) rejects a destination held by
+            // a read/delete-sharing reader. ReplaceFile supports the existing
+            // target lease; first creation is non-overwriting to avoid a gap.
+            if(File.Exists(path))File.Replace(temp,path,null);
+            else File.Move(temp,path);
         }finally{try{File.Delete(temp);}catch{}}
     }
     Task<long>? usageScan;

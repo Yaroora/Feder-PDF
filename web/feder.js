@@ -2600,12 +2600,6 @@ for(const type of ['pointermove','pointerup','pointercancel'])window.addEventLis
   commitShape()
  }
 },true)
-window.addEventListener('lostpointercapture',e=>{
- // A simple drag has not been completed without pointerup. Waypoint drafts
- // outlive individual clicks and ordinary capture releases.
- if(e.target===viewer&&draft?.id===e.pointerId&&shapeKind!=='waypoints')resetDraft()
-},true)
-window.addEventListener('blur',()=>{if(draft&&shapeKind!=='waypoints'&&!viewer.hasPointerCapture(draft.id))resetDraft()})
 window.addEventListener('keydown',e=>{
  if(!shapeKind)return
  if(e.key==='Escape'){stop(e);if(draft)resetDraft();else leaveShapes()}

@@ -83,7 +83,7 @@ jobs:
           if($LASTEXITCODE){throw 'Legacy UI assembly proof failed'}
       - name: Critical ordinary save and storage gate
         shell: pwsh
-        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-critical -OnlyTasks atomicstorage5112,storage5111,storagebounty5113,textshape5111
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-critical -OnlyTasks atomicstorage5112,storage5111,storagebounty5113,textshape5111,session5112
       - name: Serial native WebView2 regressions
         shell: pwsh
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-clean-run

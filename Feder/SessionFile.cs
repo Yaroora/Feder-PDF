@@ -61,7 +61,11 @@ internal sealed class SessionFile(string path){
 #if TEST
             BeforeReplace?.Invoke();
 #endif
-            File.Move(temp,path,true);
+            // Existing readers with delete sharing retain their old exact
+            // snapshot under Windows ReplaceFile. First creation may never
+            // overwrite a path that appeared since the observed-null check.
+            if(actual!=null)File.Replace(temp,path,null);
+            else File.Move(temp,path);
             expected=snapshot;durablyWritten=durable;
 #if TEST
             Writes++;WrittenBytes+=snapshot.Length;
