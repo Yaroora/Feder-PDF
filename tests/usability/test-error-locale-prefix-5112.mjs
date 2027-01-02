@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=process.argv[2]||path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-const src=fs.readFileSync(path.join(root,'web/feder-i18n.js'),'utf8');
+const src=fs.readFileSync(path.join(root,'web/feder-i18n.js'),'utf8').replace(/\r\n/g,'\n');
 const rows=JSON.parse(fs.readFileSync(path.join(root,'web/feder-locales.json'),'utf8'));
 globalThis.fetch=async()=>({ok:true,json:async()=>rows});
 const expected={

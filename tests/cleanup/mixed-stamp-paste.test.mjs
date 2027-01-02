@@ -19,7 +19,7 @@ function entry(zip,name){
  throw Error('Missing ZIP entry '+name)
 }
 const packed=fs.existsSync(path.join(root,'site.zip'))?entry(fs.readFileSync(path.join(root,'site.zip')),'build/pdf.mjs'):fs.readFileSync(path.join(root,'build/pdf.mjs'),'utf8')
-const main=fs.readFileSync(path.join(root,'web/feder.js'),'utf8')
+const main=fs.readFileSync(path.join(root,'web/feder.js'),'utf8').replace(/\r\n/g,'\n')
 function versions(s,file){let original=s,fixed=s;for(const p of manifest.filter(x=>x.file===file)){
  // Mixed inserts a standalone detached-resource method immediately before
  // Stamp.remove; the independent raw-decode patch subsequently changes

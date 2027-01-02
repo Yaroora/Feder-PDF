@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
-const here=new URL('../..',import.meta.url),s=fs.readFileSync(new URL('web/feder.js',here),'utf8')
+const here=new URL('../..',import.meta.url),s=fs.readFileSync(new URL('web/feder.js',here),'utf8').replace(/\r\n/g,'\n')
 const patch=JSON.parse(fs.readFileSync(new URL('modal-object-clipboard-5112.json',here),'utf8'))
 let original=s,fixed=s
 for(const p of patch){const was=s.split(p.old).length-1,now=s.split(p.new).length-1;assert.equal(was+now,1);if(was)fixed=fixed.replace(p.old,p.new);else original=original.replace(p.new,p.old)}

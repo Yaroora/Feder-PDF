@@ -1,7 +1,7 @@
 "use strict";
 const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict");
 function harness(file){
- const src=fs.readFileSync(file,"utf8"),start=src.indexOf("  copyCanvas(maxDataDimension, maxPreviewDimension, createImageData = false) {"),end=src.indexOf("  #serializeBitmap(toUrl) {",start);
+ const src=fs.readFileSync(file,"utf8").replace(/\r\n/g,'\n'),start=src.indexOf("  copyCanvas(maxDataDimension, maxPreviewDimension, createImageData = false) {"),end=src.indexOf("  #serializeBitmap(toUrl) {",start);
  const stats={temps:[],draws:[],closes:[],failure:null,transfers:0,drawCount:0};
  class Bitmap {constructor(w,h,content,owned=false){this.width=w;this.height=h;this.content=content;this.owned=owned;this.closed=false;}close(){assert(this.owned,"shared image must not close");assert(!this.closed,"must not close twice");this.closed=true;this.width=this.height=0;stats.closes.push(this)}}
  class Canvas {
