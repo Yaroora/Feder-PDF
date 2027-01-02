@@ -1,0 +1,7 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "    clone.setPdfPage(this.pdfPage.clone(id - 1));\n    return clone;",
+    "new": "    // A page can be copied from the sidebar before its PDF proxy is loaded.\n    // Keep the cloned view cold; the current mapper/transport hydrates its\n    // distinct logical slot on demand (or in the active eager sweep).\n    if (this.pdfPage) clone.setPdfPage(this.pdfPage.clone(id - 1));\n    return clone;"
+  }
+]

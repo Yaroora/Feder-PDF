@@ -10,7 +10,7 @@ function check(label,fn){fn();console.log('PASS SAVE BYTES '+label);pass++}
 const input=Uint8Array.from({length:2*524288+137},(_,i)=>(i*37+11)&255)
 function fixture(rebase){
  const doc={},sent=[],timers=new Map(),failed=[];let id=0
- const ctx=vm.createContext({job:{ticket:'fixture',sourceDoc:doc,bytes:input.slice(),offset:0,rebase},app:{pdfDocument:doc},send:m=>sent.push(m),performance:{now:()=>0},tr:x=>x,fail:m=>failed.push(m),btoa:x=>Buffer.from(x,'binary').toString('base64'),setTimeout:fn=>{timers.set(++id,fn);return id},clearTimeout:n=>timers.delete(n)})
+ const ctx=vm.createContext({job:{ticket:'fixture',sourceDoc:doc,fileGeneration:1,fileTicket:'file-1',bytes:input.slice(),offset:0,rebase},app:{pdfDocument:doc},fileOpenGeneration:1,activeFileTicket:'file-1',fileOriginalReady:()=>true,send:m=>sent.push(m),performance:{now:()=>0},tr:x=>x,fail:m=>failed.push(m),btoa:x=>Buffer.from(x,'binary').toString('base64'),setTimeout:fn=>{timers.set(++id,fn);return id},clearTimeout:n=>timers.delete(n)})
  vm.runInContext(code,ctx)
  return {ctx,sent,timers,failed,next:()=>ctx.onNext({action:'next',ticket:'fixture'}),retry(){const cb=[...timers.values()].at(-1);timers.clear();cb()}}
 }

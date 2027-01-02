@@ -10,7 +10,7 @@ partial class Desk {
 partial class FederWindow {
     string? current,baseline;
     long fileLoadGeneration;
-    string? pendingFileTicket;
+    string? pendingFileTicket,currentFileTicket;
     CancellationTokenSource? pendingFileHash;
     void CancelPendingFileHash(){
         // The accepted request owns/disposes its token source. Reset, close
@@ -117,7 +117,12 @@ partial class FederWindow {
                     SaveLimits(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)});await Usage();break;
                 case string req when req=="file"||req.StartsWith("file:"):
                     await HandleFileRequest(req,e);break;
-                case "reset":if(!writing){fileLoadGeneration++;pendingFileTicket=null;CancelPendingFileHash();ClearHistorySnapshot();approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
+                case string req when req=="reset"||req.StartsWith("reset:"):
+                    // Old renderer errors cannot clear an unrelated newly
+                    // accepted File. Untagged hosts retain their original
+                    // protocol; current Windows File workflow echoes its UUID.
+                    if(req!="reset"&&(currentFileTicket==null||req.Length!=42||req[6..]!=currentFileTicket))break;
+                    if(!writing){fileLoadGeneration++;pendingFileTicket=currentFileTicket=null;CancelPendingFileHash();ClearHistorySnapshot();approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
                 case "batch":
                     var files=(e??throw new InvalidOperationException()).AdditionalObjects.OfType<CoreWebView2File>().Select(o=>o.Path).Where(p=>p.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)).ToArray();
                     desk.BeginInvoke(new Action(()=>desk.OpenBatch(files,source:this)));break;
@@ -154,7 +159,9 @@ partial class FederWindow {
                     }
                     break;
                 }
-                case "close":desk.CloseOne(this);break;
+                case string req when req=="close"||req.StartsWith("close:"):
+                    if(req=="close"||currentFileTicket!=null&&req.Length==42&&req[6..]==currentFileTicket)desk.CloseOne(this);
+                    break;
                 case string save when save.StartsWith("save:"):await HandleSaveRequest(save);break;
                 case string restore when restore.StartsWith("restore:"):await RestoreWrite(restore[8..]);break;
                 default:
@@ -189,7 +196,7 @@ partial class FederWindow {
                 if(ticket!=null)Reply(new{action="file-forwarded",ticket});
                 return;
             }
-            current=path;pendingFileTicket=ticket;generation=++fileLoadGeneration;
+            current=path;pendingFileTicket=currentFileTicket=ticket;generation=++fileLoadGeneration;
             loadStop=new CancellationTokenSource();pendingFileHash=loadStop;
 #if TEST
             if(holdBeforeFileHash!=null)await holdBeforeFileHash();
@@ -210,7 +217,7 @@ partial class FederWindow {
         }catch(OperationCanceledException) when(loadStop?.IsCancellationRequested==true){
             if(ticket!=null)Reply(new{action="file-forwarded",ticket});
         }catch(Exception ex){
-            if(generation!=0&&OwnsFileLoad()){current=null;baseline=null;ResetFailedOpen(path!);}
+            if(generation!=0&&OwnsFileLoad()){current=null;baseline=null;currentFileTicket=null;ResetFailedOpen(path!);}
             if(ticket!=null||generation!=0)Reply(new{action="load-error",ticket,message=ex.Message});
             else RequestError(ex);
         }finally{
@@ -266,7 +273,17 @@ partial class FederWindow {
         int commandAt=separator+1;
         // Match directly in the received string: a packet can contain 512 KiB
         // of PDF bytes, so slicing its Base64 payload creates large GC objects.
-        if(message.AsSpan(commandAt).SequenceEqual("begin")){BeginSave(ticket);return;}
+        if(message.AsSpan(commandAt).SequenceEqual("begin")){BeginSave(ticket);return;} // legacy host or TEST
+        if(message.AsSpan(commandAt).StartsWith("begin:",StringComparison.Ordinal)){
+            // Bind the staged original write to the exact accepted File,
+            // even before the new load ACK reaches the renderer.
+            if(writeOperation?.Ticket==ticket||ReplaySaveReceipt(ticket))return;
+            if(currentFileTicket==null||!message.AsSpan(commandAt+6).SequenceEqual(currentFileTicket)){
+                var response=new{action="save-error",ticket,message=FederLocale.T("Datei noch nicht bereit.")};
+                RememberSaveReceipt(ticket,response);Reply(response);return;
+            }
+            BeginSave(ticket);return;
+        }
         if(writeOperation?.Ticket!=ticket){
             // A lost final acknowledgement can be recovered by repeating end,
             // never by sending data again. Foreign data/abort stay ignored.

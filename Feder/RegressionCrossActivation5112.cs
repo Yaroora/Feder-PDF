@@ -57,8 +57,10 @@ partial class Desk {
             dialog=PromptAsync("QA modal","Second prompt while toolbar key held","OK",DialogResult.OK,"Cancel",DialogResult.Cancel);
             await Need("document.querySelector('#federModal[open]')?.contains(document.activeElement)","inline modal intercepts release from earlier toolbar activation");
             await Key("keyUp"," ","Space",32);await t.Run("document.querySelector('#federModal .feder-modal-close').click()");await dialog;
-            await t.Run("document.getElementById('prefs').click();window.qaCrossAuto=document.getElementById('auto').checked;document.getElementById('auto').focus()");
-            await Need("document.activeElement.id==='auto'&&Boolean(document.querySelector('#settings[open]'))","actual normal settings checkbox focused");
+            // Settings always reopens on View; the autosave checkbox is in
+            // the hidden Save section until the real navigation control opens it.
+            await t.Run("document.getElementById('prefs').click();document.querySelector('#settings [data-section=save]').click();window.qaCrossAuto=document.getElementById('auto').checked;document.getElementById('auto').focus()");
+            await Need("document.hasFocus()&&document.activeElement.id==='auto'&&!document.getElementById('pref-save').hidden&&document.getElementById('auto').getClientRects().length>0&&Boolean(document.querySelector('#settings[open]'))","actual normal settings checkbox focused");
             await Press(" ","Space",32);
             await Need("document.activeElement.id==='auto'&&document.getElementById('auto').checked!==qaCrossAuto","fresh Space checkbox default isn't swallowed by stale toolbar keyup");
             await t.Run("document.getElementById('settings').close()");

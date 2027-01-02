@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const src=fs.readFileSync(process.argv[2]||require('path').join(__dirname,'../../web/feder.js'),'utf8').replace(/\r\n/g,'\n')
 const helper=src.slice(src.indexOf('let saveErrorOwner=null'),src.indexOf('await app.initializedPromise'))
 const combined=src.includes('function resetSaveIntents()')
-const fail=src.slice(src.indexOf(combined?'function resetSaveIntents()':'function fail(message,owner='),src.indexOf('// Save Copy has its own queued intent.'))
+const fail=src.slice(src.indexOf(combined?(src.includes('function sameSaveDocument(')?'function sameSaveDocument(':'function resetSaveIntents()'):'function fail(message,owner='),src.indexOf('// Save Copy has its own queued intent.'))
 assert.ok(helper.startsWith('let saveErrorOwner=null')&&fail.includes('function fail('))
 let document,events=[],clipboard=[]
 class Element{
@@ -24,7 +24,7 @@ body.append(previous,toast);document={body,activeElement:previous,createElement:
 let context={document,app,toast,navigator:{clipboard:{writeText:async s=>clipboard.push(s)}},tr:s=>s,timer:1,delay:2,
  releaseStructureSave:()=>events.push('release'),trace:s=>events.push(s),clearSaveReceipt:()=>events.push('receipt'),status:s=>events.push(s),
  tell:s=>{toast.textContent=s;toast.hidden=false;events.push('tell')},clearTimeout:()=>{},
- job:{sourceDoc:docA},manualSave:true,busy:true,closing:true,again:true,queuedCopy:true,saveOwnerDoc:docA,saveIntentDoc:docA,
+ job:{sourceDoc:docA,fileGeneration:1},fileOpenGeneration:1,fileOriginalReady:()=>true,saveOwnerGeneration:1,saveIntentGeneration:1,manualSaveGeneration:1,manualSaveDoc:docA,manualSave:true,busy:true,closing:true,again:true,queuedCopy:true,saveOwnerDoc:docA,saveIntentDoc:docA,
  schedule:()=>events.push('schedule'),drainSaveRequests:()=>{throw Error('Unexpected new-document intent')}}
 vm.createContext(context);vm.runInContext(helper+fail,context)
 const run=s=>vm.runInContext(s,context)
@@ -63,7 +63,7 @@ function check(ok,label){assert.ok(ok,label);console.log('PASS',label);pass++}
  check(detail().value==='new error','old save success cannot clear replacement document error')
  run('clearSaveError(b,false)')
  check(!card(),'document replacement leaves no stale details')
- context.job={sourceDoc:docA};context.saveOwnerDoc=docA;context.saveIntentDoc=docA;context.busy=true;run('fail(message)')
+ context.job={sourceDoc:docA,fileGeneration:1};context.saveOwnerGeneration=1;context.saveIntentGeneration=1;context.fileOpenGeneration=2;context.saveOwnerDoc=docA;context.saveIntentDoc=docA;context.busy=true;run('fail(message)')
  check(!card()&&!toast.hidden&&toast.textContent===message&&!context.busy&&(!combined||context.saveOwnerDoc===null&&context.saveIntentDoc===null&&events.includes('schedule')),'stale failure settles exact old owner and retains legacy notice only, not wrong-document detail')
  console.log('SAVE ERROR DETAILS TOTAL',pass,'pass 0 fail')
 })().catch(e=>{console.error(e);process.exitCode=1})

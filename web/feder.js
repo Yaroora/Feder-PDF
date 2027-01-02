@@ -384,7 +384,7 @@ function changed(){
 }
 function schedule(){
  clearTimeout(delay)
- if(!autosave||!window.federDirty(false)){autoDue=0;return}
+ if(!autosave||!fileOriginalReady()||!window.federDirty(false)){autoDue=0;return}
  const wait=1000*Number(localStorage.saveDelay||3)
  autoDue||=Date.now()+wait
  delay=setTimeout(()=>{
@@ -412,9 +412,18 @@ window.addEventListener('drop',e=>{
  const files=Array.from(e.dataTransfer.files).filter(f=>/\.pdf$/i.test(f.name))
  if(files.length){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessageWithAdditionalObjects('batch',files)}
 },true)
-const taggedFileLoads=globalThis.FEDER_FILE_TOKENS===true
+const taggedFileLoads=globalThis.FEDER_FILE_TOKENS===true,taggedFileOwner=globalThis.FEDER_FILE_OWNER_TOKENS===true
 const pendingFileLoads=new Map(),maxPendingFileLoads=16
-let activeFileUrl=null,fileOpenGeneration=0
+let activeFileUrl=null,fileOpenGeneration=0,activeFileGeneration=0,fileOpenPending=null,activeFileTicket=null,fileResetGeneration=-1
+function fileOriginalReady(){return fileOpenPending===null&&activeFileGeneration===fileOpenGeneration}
+function abandonFileAssociation(){
+ activeFileGeneration=null
+ if(fileResetGeneration===fileOpenGeneration)return
+ fileResetGeneration=fileOpenGeneration
+ // Native association is exact-ticket scoped on current Windows; the
+ // older Mac host still receives its untagged reset message.
+ try{send(taggedFileOwner&&activeFileTicket?'reset:'+activeFileTicket:'reset')}catch{}
+}
 window.federFile=f=>{
  if(!f)return
  if(!taggedFileLoads){
@@ -441,24 +450,34 @@ function releasePendingFile(ticket){
 function releaseActiveFileUrl(){
  if(activeFileUrl){URL.revokeObjectURL(activeFileUrl);activeFileUrl=null}
 }
-async function openFederFile(f){
- const generation=++fileOpenGeneration,url=URL.createObjectURL(f),previous=activeFileUrl
+async function openFederFile(f,ticket){
+ const generation=++fileOpenGeneration,previous=activeFileUrl
+ fileOpenPending=generation;activeFileTicket=typeof ticket==='string'?ticket:null
+ clearTimeout(delay);autoDue=0
+ let url=null
  try{
+  url=URL.createObjectURL(f)
   abortCutForFileOpen()
   await app.open({url,originalUrl:encodeURIComponent(f.name)})
   if(generation!==fileOpenGeneration){URL.revokeObjectURL(url);return false}
+  if(!app.pdfDocument)throw Error(tr('Datei noch nicht bereit.'))
   // Keep the current Blob URL live for any lazy range reads. Only retire the
   // previous document's URL after the replacement has successfully opened.
-  activeFileUrl=url
+  activeFileUrl=url;activeFileGeneration=generation
   // Genuine File replacement must never inherit another PDF's crop bytes.
   cutUndo=cutRedo=null
   if(saveErrorOwner&&saveErrorOwner!==app.pdfDocument)clearSaveError(saveErrorOwner,false)
   if(previous&&previous!==url)URL.revokeObjectURL(previous)
   return true
- }catch(e){URL.revokeObjectURL(url);throw e}
+ }catch(e){
+  if(url)URL.revokeObjectURL(url)
+  if(generation!==fileOpenGeneration)return false
+  abandonFileAssociation()
+  throw e
+ }finally{if(fileOpenPending===generation)fileOpenPending=null}
 }
 $('open').onclick=()=>send('open')
-app.eventBus.on('documenterror',e=>{loading(false);if(saveErrorOwner&&saveErrorOwner!==app.pdfDocument)clearSaveError(saveErrorOwner,false);tell(e.message);document.body.classList.add('start');send('reset')})
+app.eventBus.on('documenterror',e=>{loading(false);if(saveErrorOwner&&saveErrorOwner!==app.pdfDocument)clearSaveError(saveErrorOwner,false);tell(e.message);document.body.classList.add('start');abandonFileAssociation()})
 app.eventBus.on('pagesinit',()=>{document.body.classList.remove('start');state()})
 const original=async(live=false)=>{
  if(ui()?.federHasPendingImage)throw Error(tr('Das Bild wird noch geladen. Bitte warte kurz.'))
@@ -474,7 +493,7 @@ const original=async(live=false)=>{
  }
  return doc.annotationStorage.size?doc.saveDocument():doc.getData()
 }
-let structureSaveLock=null,restorePending=null,saveIntentDoc=null,saveOwnerDoc=null
+let structureSaveLock=null,restorePending=null,saveIntentDoc=null,saveIntentGeneration=null,saveOwnerDoc=null,saveOwnerGeneration=null
 function releaseStructureSave(){if(structureSaveLock!==null){document.body.inert=structureSaveLock;structureSaveLock=null}}
 function clearSaveReceipt(job){if(job){clearTimeout(job.receiptTimer);job.receiptTimer=null}}
 function awaitSaveReceipt(owner){
@@ -482,7 +501,7 @@ function awaitSaveReceipt(owner){
  const retry=()=>{
   owner.receiptTimer=null
   if(job!==owner||owner.terminal||!owner.endSent)return
-  if(owner.sourceDoc!==app.pdfDocument||performance.now()>=deadline){
+  if(!saveJobCurrent(owner)||performance.now()>=deadline){
    owner.terminal=true;fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));return
   }
   // Only repeat the terminal query. Data packets are never retransmitted.
@@ -492,23 +511,26 @@ function awaitSaveReceipt(owner){
  clearSaveReceipt(owner)
  owner.receiptTimer=setTimeout(retry,3000)
 }
-function resetSaveIntents(){saveIntentDoc=null;closing=false;again=false;queuedCopy=false}
-function ownSaveIntents(doc){if(saveIntentDoc!==doc){resetSaveIntents();saveIntentDoc=doc}}
-function settleObsoleteSave(owner,message){
+function sameSaveDocument(doc,generation){return doc===app.pdfDocument&&generation===fileOpenGeneration}
+function saveJobCurrent(owner){return sameSaveDocument(owner.sourceDoc,owner.fileGeneration)&&fileOriginalReady()&&owner.fileTicket===activeFileTicket}
+function currentSaveIntents(){return sameSaveDocument(saveIntentDoc,saveIntentGeneration)}
+function resetSaveIntents(){saveIntentDoc=null;saveIntentGeneration=null;closing=false;again=false;queuedCopy=false}
+function ownSaveIntents(doc,generation){if(saveIntentDoc!==doc||saveIntentGeneration!==generation){resetSaveIntents();saveIntentDoc=doc;saveIntentGeneration=generation}}
+function settleObsoleteSave(owner,message,generation=saveOwnerGeneration){
  // Only this exact operation may release its receipt, busy state and lock.
  // The replacement might already have its own explicitly queued request.
- if(saveOwnerDoc!==owner)return false
- releaseStructureSave();clearSaveReceipt(job);job=null;busy=false;saveOwnerDoc=null
- if(saveIntentDoc!==app.pdfDocument)resetSaveIntents()
- if(manualSaveDoc!==app.pdfDocument){manualSave=false;manualSaveDoc=null}
+ if(saveOwnerDoc!==owner||saveOwnerGeneration!==generation)return false
+ releaseStructureSave();clearSaveReceipt(job);job=null;busy=false;saveOwnerDoc=null;saveOwnerGeneration=null
+ if(!currentSaveIntents())resetSaveIntents()
+ if(!sameSaveDocument(manualSaveDoc,manualSaveGeneration)){manualSave=false;manualSaveDoc=manualSaveGeneration=null}
  if(message)tell(message)
- if(app.pdfDocument&&saveIntentDoc===app.pdfDocument)drainSaveRequests()
+ if(app.pdfDocument&&currentSaveIntents())drainSaveRequests()
  else schedule()
  return true
 }
-function fail(message,owner=job?.sourceDoc??saveOwnerDoc){
- if(owner&&owner!==app.pdfDocument){if(!settleObsoleteSave(owner,message))tell(message);return}
- releaseStructureSave();trace('Dateiaktion fehlgeschlagen');manualSave=false;manualSaveDoc=null;clearSaveReceipt(job);job=null;busy=false;saveOwnerDoc=null;resetSaveIntents();status('Fehler')
+function fail(message,owner=job?.sourceDoc??saveOwnerDoc,generation=job?.fileGeneration??saveOwnerGeneration){
+ if(owner&&!sameSaveDocument(owner,generation)){if(!settleObsoleteSave(owner,message,generation))tell(message);return}
+ releaseStructureSave();trace('Dateiaktion fehlgeschlagen');manualSave=false;manualSaveDoc=manualSaveGeneration=null;clearSaveReceipt(job);job=null;busy=false;saveOwnerDoc=saveOwnerGeneration=null;resetSaveIntents();status('Fehler')
  // Ordinary notices retain their original timer. A current save failure
  // needs a durable, selectable local message, not a disappearing toast.
  if(showSaveError(owner,String(message||tr('Speichern fehlgeschlagen')))){
@@ -518,25 +540,37 @@ function fail(message,owner=job?.sourceDoc??saveOwnerDoc){
 }
 // Save Copy has its own queued intent. Never turn a copy request into an original write.
 function drainSaveRequests(){
- if(saveIntentDoc!==app.pdfDocument){resetSaveIntents();schedule();return}
+ if(!currentSaveIntents()){resetSaveIntents();schedule();return}
+ if(!fileOriginalReady()){
+  // Failed/pending association cannot drain an original write or close.
+  if(queuedCopy&&fileOpenPending===null){queuedCopy=false;closing=false;again=false;void save(false,true);return}
+  resetSaveIntents();schedule();return
+ }
  if(again||closing&&window.federDirty(false)){again=false;void save();return}
  if(queuedCopy){queuedCopy=false;void save(false,true);return}
- if(closing){resetSaveIntents();send('close');return}
+ if(closing){resetSaveIntents();send('close'+(taggedFileOwner?':'+activeFileTicket:''));return}
  resetSaveIntents();schedule()
 }
 async function save(close=false,copy=false,live=false){
- const sourceDoc=app.pdfDocument
+ const sourceDoc=app.pdfDocument,sourceGeneration=fileOpenGeneration,sourceFileTicket=activeFileTicket
  if(!sourceDoc||restorePending)return
+ // Native may already have accepted the replacement path while PDF.js
+ // still presents the previous proxy. Never serialize it to that path.
+ // After failure, a deliberate Save Copy may rescue the visible old PDF.
+ if(fileOpenPending!==null||!copy&&!fileOriginalReady()){
+  if(!live){manualSave=false;manualSaveDoc=manualSaveGeneration=null;tell(tr('Datei noch nicht bereit.'))}
+  return
+ }
  if(live&&autoSaveBlocked()){schedule();return}
  if(ui()?.federHasPendingImage){if(!busy&&manualSaveDoc===sourceDoc){manualSave=false;manualSaveDoc=null}tell(tr('Das Bild wird noch geladen. Bitte warte kurz.'));return}
- if(composingText){manualSave=false;manualSaveDoc=null;tell("Bitte die Bearbeitung zuerst abschließen.");return}
+ if(composingText){manualSave=false;manualSaveDoc=manualSaveGeneration=null;tell("Bitte die Bearbeitung zuerst abschließen.");return}
  if(batchBusy||multiDrag||textMove||textWidthDrag||objectDrag){tell("Bitte die Bearbeitung zuerst abschließen.");return}
- ownSaveIntents(sourceDoc)
+ ownSaveIntents(sourceDoc,sourceGeneration)
  if(!copy&&!window.federDirty(!live)&&!busy){closing||=close===true;status('Gespeichert');savedFeedback();drainSaveRequests();return}
  closing||=close===true
  if(cutting){tell('Schneider zuerst abschließen');closing=false;return}
  if(busy){if(copy)queuedCopy=true;else again=true;return}
- busy=true;saveOwnerDoc=sourceDoc;clearTimeout(delay)
+ busy=true;saveOwnerDoc=sourceDoc;saveOwnerGeneration=sourceGeneration;clearTimeout(delay)
  try{
   if(!live)finishEdit()
   else if(focusEditor?.isInEditMode())ui().addToAnnotationStorage(focusEditor)
@@ -544,18 +578,22 @@ async function save(close=false,copy=false,live=false){
   if(rebase){structureSaveLock=document.body.inert;document.body.inert=true}
   status('Speichern …')
   const bytes=await original(live)
-  if(sourceDoc!==app.pdfDocument){fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'),sourceDoc);return}
+  if(!sameSaveDocument(sourceDoc,sourceGeneration)||!copy&&(!fileOriginalReady()||sourceFileTicket!==activeFileTicket)){
+   fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'),sourceDoc,sourceGeneration);return
+  }
   if(copy){
    app.downloadManager.download(bytes,'',docName,true)
-   busy=false;saveOwnerDoc=null;status(dirty?'Geändert':'');drainSaveRequests();return
+   busy=false;saveOwnerDoc=saveOwnerGeneration=null;status(dirty?'Geändert':'');drainSaveRequests();return
   }
-  job={at,bytes,offset:0,sourceDoc,rebase,ticket:crypto.randomUUID()};send('save:'+job.ticket+':begin')
- }catch(e){fail(e.message,sourceDoc)}
+  if(taggedFileOwner&&!sourceFileTicket){fail(tr('Datei noch nicht bereit.'),sourceDoc,sourceGeneration);return}
+  job={at,bytes,offset:0,sourceDoc,fileGeneration:sourceGeneration,fileTicket:sourceFileTicket,rebase,ticket:crypto.randomUUID()}
+  send('save:'+job.ticket+':begin'+(taggedFileOwner?':'+sourceFileTicket:''))
+ }catch(e){fail(e.message,sourceDoc,sourceGeneration)}
 }
 window.federSave=save
 // Only the isolated native TEST host advertises this numeric lifetime probe.
 if(globalThis.FEDER_TEST_SAVE_JOB===true)window.federSaveJobState=()=>job?{ticket:job.ticket,endSent:!!job.endSent,rebase:job.rebase,hasBytes:job.bytes!=null,bytes:job.bytes?.byteLength??0}:null
-$('write').onclick=()=>{if(app.pdfDocument&&!cutting){manualSave=true;manualSaveDoc=app.pdfDocument}save()}
+$('write').onclick=()=>{if(app.pdfDocument&&!cutting){manualSave=true;manualSaveDoc=app.pdfDocument;manualSaveGeneration=fileOpenGeneration}save()}
 chrome.webview.addEventListener('message',async({data:m})=>{
  try{
  switch(m.action){
@@ -573,15 +611,22 @@ chrome.webview.addEventListener('message',async({data:m})=>{
  case 'load':{
   const f=takePendingFile(m.ticket)
   if(!f)break // stale, duplicate or unrelated native reply; never open another File
-  lastSaved=Date.parse(m.saved)||0;loading(true);resumeSpot=m.spot?JSON.parse(m.spot):null
+  const generation=fileOpenGeneration+1,priorDoc=app.pdfDocument,priorName=docName,priorSaved=lastSaved,priorSpot=resumeSpot
+  lastSaved=Date.parse(m.saved)||0;loading(true)
+  try{resumeSpot=m.spot?JSON.parse(m.spot):null}catch{resumeSpot=null}
   docName=f.name
-  if(await openFederFile(f)){dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus')}
+  try{
+   if(await openFederFile(f,m.ticket)){dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus')}
+  }catch(e){
+   if(generation===fileOpenGeneration&&app.pdfDocument===priorDoc){docName=priorName;lastSaved=priorSaved;resumeSpot=priorSpot}
+   throw e
+  }
   break
  }
  case 'file-forwarded':if(taggedFileLoads)releasePendingFile(m.ticket);break
  case 'next':{
   if(!job||m.ticket!==job.ticket||job.terminal||job.endSent)return
-  if(job.sourceDoc!==app.pdfDocument){
+  if(!saveJobCurrent(job)){
    try{send('save:'+job.ticket+':abort')}catch{}
    job.terminal=true;fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));break
   }
@@ -606,7 +651,7 @@ chrome.webview.addEventListener('message',async({data:m})=>{
  case 'saved':{
   const completed=job;if(!completed||m.ticket!==completed.ticket||completed.terminal||!completed.endSent)break
   completed.terminal=true;clearSaveReceipt(completed)
-  if(completed.sourceDoc!==app.pdfDocument){settleObsoleteSave(completed.sourceDoc);break}
+  if(!saveJobCurrent(completed)){settleObsoleteSave(completed.sourceDoc,undefined,completed.fileGeneration);break}
   clearSaveError(completed.sourceDoc)
   lastSaved=Date.parse(m.saved)||Date.now();autoDue=0;trace('Original gespeichert')
   if(completed.at===rev&&completed.sourceDoc===app.pdfDocument){
@@ -637,11 +682,11 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   }
   releaseStructureSave()
   if(!window.federDirty(false))savedFeedback()
-  job=null;busy=false;saveOwnerDoc=null;status(window.federDirty(false)?'Geändert':'Gespeichert')
+  job=null;busy=false;saveOwnerDoc=saveOwnerGeneration=null;status(window.federDirty(false)?'Geändert':'Gespeichert')
   drainSaveRequests()
   break
  }
- case 'save-error':if(job&&m.ticket===job.ticket&&!job.terminal){job.terminal=true;if(job.sourceDoc===app.pdfDocument)loading(false);fail(m.message,job.sourceDoc)}break
+ case 'save-error':if(job&&m.ticket===job.ticket&&!job.terminal){job.terminal=true;if(saveJobCurrent(job))loading(false);fail(m.message,job.sourceDoc,job.fileGeneration)}break
  case 'load-error':if(releasePendingFile(m.ticket)&&!job){if(!taggedFileLoads)loading(false);tell(m.message)}break
  case 'restore-approved':{
   if(restorePending||busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');break}
@@ -1676,11 +1721,11 @@ function centerSingle(){
  viewer.classList.toggle('centerSingle',app.pdfViewer.scrollMode===3)
 }
 for(const type of ['scrollmodechanged','pagesinit','scalechanging','rotationchanging','pagesloaded'])app.eventBus.on(type,centerSingle)
-let manualSave=false,manualSaveDoc=null,saveTimer
+let manualSave=false,manualSaveDoc=null,manualSaveGeneration=null,saveTimer
 function savedFeedback(){
  if(!manualSave)return
- if(manualSaveDoc!==app.pdfDocument){manualSave=false;manualSaveDoc=null;return}
- manualSave=false;manualSaveDoc=null
+ if(!sameSaveDocument(manualSaveDoc,manualSaveGeneration)){manualSave=false;manualSaveDoc=manualSaveGeneration=null;return}
+ manualSave=false;manualSaveDoc=manualSaveGeneration=null
  const b=$('write')
  clearTimeout(saveTimer);b.classList.remove('savedNow');void b.offsetWidth
  b.classList.add('savedNow');b.querySelector('span').textContent='Gespeichert'
@@ -1751,7 +1796,7 @@ function abortCutForFileOpen(){
 $('cut').onclick=()=>{
  if(cutting){cancelCut();return}
  if(busy)return tell('Speicherung läuft noch')
- if(!app.pdfDocument)return
+ if(!app.pdfDocument||!fileOriginalReady())return
  if(app.pdfThumbnailViewer?.hasStructuralChanges())return tell('Nach Seitenänderungen zuerst speichern und neu öffnen.')
  cutEpoch++
  finishEdit();erase=false;hide()

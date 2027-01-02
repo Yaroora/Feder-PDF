@@ -307,6 +307,8 @@ import patch5112imagesvgsettle
 patch5112imagesvgsettle.apply()
 import patchEagerStructural
 patchEagerStructural.apply()
+import patchColdPageClone
+patchColdPageClone.apply()
 # Deterministic entry order, timestamps and permissions; never overwrite the
 # last valid bundle with a partial ZIP if compression or validation fails.
 notices={'LICENSE':'LICENSE-PDFJS.txt','LICENSE-Feder-MIT.txt':'LICENSE',

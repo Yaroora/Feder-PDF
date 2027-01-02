@@ -20,9 +20,9 @@ partial class FederWindow{
   }
   async Task<bool> Js(string expr)=>await Run("Boolean("+expr+")")=="true";
   async Task<string> BrowserHash(){
-   await Run("window.qaCutHash=null;void(async()=>{window.qaCutHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await PDFViewerApplication.pdfDocument.getData())),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase()})()");
+   await Run("window.qaCutHash=null;void(async()=>{window.qaCutHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await PDFViewerApplication.pdfDocument.getData())),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase()})().catch(e=>window.qaCutHash='ERROR: '+e.message)");
    long until=Environment.TickCount64+15000;string result;
-   do{result=await Run("window.qaCutHash");if(result!="null")return JsonSerializer.Deserialize<string>(result)!;await Task.Delay(25);}while(Environment.TickCount64<until);
+   do{result=await Run("window.qaCutHash");if(result!="null"){string hash=JsonSerializer.Deserialize<string>(result)!;if(hash.StartsWith("ERROR: "))throw new Exception(hash);return hash;}await Task.Delay(25);}while(Environment.TickCount64<until);
    throw new Exception("browser SHA did not complete");
   }
   async Task<double[]> XY(double x,double y)=>JsonSerializer.Deserialize<double[]>(await Run("(()=>{const p=PDFViewerApplication.pdfViewer.getPageView(0),r=p.div.getBoundingClientRect(),q=p.viewport.convertToViewportPoint("+x.ToString(CultureInfo.InvariantCulture)+","+y.ToString(CultureInfo.InvariantCulture)+");return[r.left+p.div.clientLeft+q[0],r.top+p.div.clientTop+q[1]]})()"))!;
@@ -54,10 +54,10 @@ partial class FederWindow{
   await Wait(()=>Js("PDFViewerApplication.pdfDocument!==qaCutOld&&!document.body.classList.contains('cutting')&&!federBusy()&&federDirty(false)"),"real crop reopens same logical A with edited bytes");
   string moved=await BrowserHash();Check(moved!=hashA,"actual moved crop bytes differ from original");
   await Run("window.qaCutOld=PDFViewerApplication.pdfDocument;document.getElementById('undo').click()");
-  await Wait(()=>Js("PDFViewerApplication.pdfDocument!==qaCutOld&&!federBusy()"),"actual same-file crop undo reopens prior proxy");
+  await Wait(()=>Js("PDFViewerApplication.pdfDocument&&PDFViewerApplication.pdfDocument!==qaCutOld&&PDFViewerApplication.pdfViewer.getPageView(0)?.renderingState===3&&!federBusy()"),"actual same-file crop undo reopens prior proxy");
   Check(await BrowserHash()==hashA,"undo restores exact original A bytes");
   await Run("window.qaCutOld=PDFViewerApplication.pdfDocument;document.getElementById('redo').click()");
-  await Wait(()=>Js("PDFViewerApplication.pdfDocument!==qaCutOld&&!federBusy()"),"actual same-file crop redo reopens moved proxy");
+  await Wait(()=>Js("PDFViewerApplication.pdfDocument&&PDFViewerApplication.pdfDocument!==qaCutOld&&PDFViewerApplication.pdfViewer.getPageView(0)?.renderingState===3&&!federBusy()"),"actual same-file crop redo reopens moved proxy");
   Check(await BrowserHash()==moved,"redo restores exact moved A bytes");
   await HandleRequest("reset");desk.Open(b);
   await Wait(async()=>current==b&&baseline==hashB&&await Js("PDFViewerApplication.pdfDocument&&PDFViewerApplication.pdfViewer.getPageView(0)?.renderingState===3&&!federBusy()"),"actual tagged B replacement loaded in same native WebView");

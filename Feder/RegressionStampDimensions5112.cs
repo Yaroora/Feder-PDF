@@ -19,7 +19,7 @@ partial class Desk {
   await Need("sdCopy?.size.join(',')==='1,320'&&sdCopy?.dataSize.join(',')==='1,128'&&sdCopy.previewSize?.every(x=>x>=1)&&sdColor(sdCopy.dataPixel)&&sdColor(sdCopy.previewPixel)","actual extreme aspect preview/data scale returns bounded positive dimensions and correct pixels");
   await t.Run("document.getElementById('mouse').click();sdV.currentPageNumber=1;sdV.scrollPageIntoView({pageNumber:1});sdV.update()");
   await Need("sdV.annotationEditorMode===0&&sdU()?.getMode()===0&&!federBusy()","ordinary mode settles after square and thin stamp");
-  await t.Run("sdRun(async()=>{window.sdBytes=await sdApp.pdfDocument.saveDocument();const load=sdPdf.getDocument({data:sdBytes.slice()});try{const doc=await load.promise;return Promise.all([1,2].map(async n=>{const a=await(await doc.getPage(n)).getAnnotations();return{stamps:a.filter(x=>x.subtype==='Stamp'&&x.hasAppearance).length,ink:a.filter(x=>x.subtype==='Ink').length}}))}finally{await load.destroy()}},'sdSaved')");
+  await t.Run("sdRun(async()=>{window.sdBytes=await sdApp.pdfDocument.saveDocument();const load=sdPdf.getDocument({data:sdBytes.slice()});try{const doc=await load.promise;return await Promise.all([1,2].map(async n=>{const a=await(await doc.getPage(n)).getAnnotations();return{stamps:a.filter(x=>x.subtype==='Stamp'&&x.hasAppearance).length,ink:a.filter(x=>x.subtype==='Ink').length}}))}finally{await load.destroy()}},'sdSaved')");
   await Need("sdSaved?.length===2&&sdSaved.every(x=>x.stamps===1&&x.ink===1)&&window.errors.length===0","actual saved PDF has both stamp appearances and original Ink, no runtime errors",25000);
   Log("STAMPDIM TOTAL "+pass+" pass 0 fail");
  }
