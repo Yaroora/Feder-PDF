@@ -198,6 +198,8 @@ import patch5111focusintent
 patch5111focusintent.apply()
 import patch5111signaturestorage
 patch5111signaturestorage.apply()
+import patchTransportPageMap
+patchTransportPageMap.apply()
 with zipfile.ZipFile('site.zip','w',8) as z:
  for d in ['web','build']:
   for f in P(d).rglob('*'):

@@ -1,0 +1,68 @@
+name: Feder transport map native A-B
+on:
+  push:
+    branches: [qa/feder-transport-map-5112]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport-map:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: candidate}
+      - uses: actions/checkout@v4
+        with: {ref: f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2, path: baseline}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: Verify exact transport-only runtime and source tests
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          if((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6'){throw 'Candidate source must retain released baseline archive before QA generation'}
+          python tests/performance/transport-exact-archive.py ../baseline/site.zip site.zip
+          if($LASTEXITCODE){throw 'Transport-only archive generation failed'}
+          python tests/performance/transport-exact-archive.py ../baseline/site.zip site.zip --verify
+          if($LASTEXITCODE){throw 'Transport-only archive validation failed'}
+          node tests/performance/transport-page-map.test.cjs ../baseline/site.zip site.zip
+          if($LASTEXITCODE){throw 'Transport extracted methods failed'}
+          node tests/performance/transport-page-map-worker.test.mjs ../baseline/site.zip site.zip
+          if($LASTEXITCODE){throw 'Transport actual bundled worker failed'}
+          Copy-Item site.zip exact-transport-site.zip
+          python pack.py
+          if($LASTEXITCODE){throw 'Production pack hook failed'}
+          python -c "import zipfile; a=zipfile.ZipFile('site.zip'); b=zipfile.ZipFile('exact-transport-site.zip'); assert a.read('build/pdf.mjs')==b.read('build/pdf.mjs')"
+          if($LASTEXITCODE){throw 'Transport pack module mismatch'}
+          Copy-Item exact-transport-site.zip site.zip -Force
+      - name: Build exact released baseline with shared TEST-only dispatch
+        working-directory: baseline
+        shell: pwsh
+        run: |
+          if((git rev-parse HEAD) -ne 'f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2'){throw 'Baseline mismatch'}
+          if((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6'){throw 'Baseline archive mismatch'}
+          Copy-Item ../candidate/Feder/RegressionTransportMap5112.cs Feder/
+          Copy-Item ../candidate/Feder/Test.cs Feder/Test.cs -Force
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Baseline TEST build failed'}
+      - name: Build transport-only candidate
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Candidate TEST build failed'}
+      - name: Native WebView2 real worker text, pixels, viewport and identity
+        working-directory: candidate
+        shell: pwsh
+        run: .\tests\performance\run-transport-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-transport-native
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transport-map-native
+          path: |
+            candidate/qa-transport-native/**/transport-map-results.json
+            candidate/qa-transport-native/**/qa32.log
+            candidate/qa-transport-native/summary.json
+          if-no-files-found: warn

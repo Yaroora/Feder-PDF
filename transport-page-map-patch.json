@@ -1,0 +1,17 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  updatePage(page) {\n    this.#pageCache.set(page._id, page);\n    this.#pagePromises.set(page._pageIndex, Promise.resolve(page));\n  }",
+    "new": "  updatePage(page) {\n    this.#pageCache.set(page._id, page);\n    const pageIndex = page._pageIndex;\n    const physicalId = this.pagesMapper.getPageId(pageIndex + 1) - 1;\n    this.#pagePromises.set(pageIndex, { physicalId, promise: Promise.resolve(page), page });\n  }"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    const cachedPromise = this.#pagePromises.get(pageIndex);\n    if (cachedPromise) {\n      return cachedPromise;\n    }\n    const promise = this.messageHandler.sendWithPromise(\"GetPage\", {",
+    "new": "    const cached = this.#pagePromises.get(pageIndex);\n    // A page-number slot may now refer to a different physical PDF page after\n    // a move, paste, deletion or undo. A moved resolved proxy can also retain\n    // an old cache alias even when the physical IDs match (copied pages).\n    if (cached && cached.physicalId === newPageIndex &&\n        (!cached.page || cached.page._pageIndex === pageIndex)) {\n      return cached.promise;\n    }\n    const entry = { physicalId: newPageIndex, promise: null, page: null };\n    const promise = this.messageHandler.sendWithPromise(\"GetPage\", {"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "      this.#pageCache.set(page._id, page);\n      return page;\n    });\n    this.#pagePromises.set(pageIndex, promise);\n    return promise;",
+    "new": "      this.#pageCache.set(page._id, page);\n      entry.page = page;\n      return page;\n    });\n    // The completion updates only its own entry, never a newer request for\n    // the same logical position after a structural change.\n    entry.promise = promise;\n    this.#pagePromises.set(pageIndex, entry);\n    return promise;"
+  }
+]
