@@ -1,0 +1,85 @@
+name: Feder lite native zoom A/B
+on:
+  push:
+    branches: [qa/feder-lite-zoom]
+  workflow_dispatch:
+    inputs:
+      cpu4:
+        description: Also run matched 4x renderer CPU slowdown after normal A/B passes
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: feder-lite-native-zoom
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: candidate, fetch-depth: 2}
+      - uses: actions/checkout@v4
+        with: {ref: v5.11.1, path: baseline}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify frozen candidate and TEST-only probe changes
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          $base='38a6eec7b4a514521a861943db0277398730f15e'
+          git merge-base --is-ancestor $base HEAD
+          if($LASTEXITCODE){throw 'Unexpected candidate ancestry'}
+          $allowed=@('.github/workflows/qa-lite-zoom.yml','Feder/RegressionZoomPerf5112.cs','tests/performance/run-zoom-ab.ps1','tests/performance/compare-zoom-ab.py','tests/performance/zoom-profiler.js','tests/performance/test-zoom-probe-modes.cjs','tests/performance/zoom-geometry-probe.js','tests/performance/zoom-geometry-probe.test.cjs')
+          $changed=@(git diff --name-only $base HEAD)
+          if(@($changed|Where-Object {$_ -notin $allowed}).Count){throw "Unexpected product delta: $($changed -join ', ')"}
+          node tests/performance/test-zoom-probe-modes.cjs
+          if($LASTEXITCODE){throw 'Lite probe schema regression failed'}
+          node tests/performance/zoom-geometry-probe.test.cjs
+          if($LASTEXITCODE){throw 'Optional diagnostic geometry probe regression failed'}
+      - name: Build exact released baseline with same TEST-only harness
+        shell: pwsh
+        working-directory: baseline
+        run: |
+          if((git rev-parse HEAD) -ne 'f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2'){throw 'Wrong baseline'}
+          Copy-Item ../candidate/Feder/RegressionZoomPerf5112.cs Feder/RegressionZoomPerf5112.cs -Force
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Baseline TEST compile failed'}
+      - name: Build frozen Stage5b candidate, actual packed source
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          python pack.py
+          if($LASTEXITCODE){throw 'Candidate bundle pack failed'}
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Candidate TEST compile failed'}
+      - name: Serialized functional warmup (discard timing)
+        shell: pwsh
+        working-directory: candidate
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-warmup -Pages 100 -Repeats 1 -SyntheticOnly -ProbeMode lite -WarmupOnly
+      - name: Ordinary trusted dense and 1000-page lite ABBA
+        shell: pwsh
+        working-directory: candidate
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-normal -Pages 24,1000 -Repeats 2 -SyntheticOnly -ProbeMode lite
+      - name: Optional matched 4x renderer slowdown (separate evidence)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.cpu4 }}
+        shell: pwsh
+        working-directory: candidate
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-cpu4 -Pages 1000 -Repeats 2 -SyntheticOnly -ProbeMode lite -CpuThrottle 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: feder-lite-zoom-results
+          path: |
+            candidate/qa-lite-*/metadata.json
+            candidate/qa-lite-*/summary.json
+            candidate/qa-lite-*/comparison.json
+            candidate/qa-lite-*/**/qa32.log
+            candidate/qa-lite-*/**/zoom-results.json
+            candidate/qa-lite-*/**/zoom-anchor-probes.json
+          if-no-files-found: warn
