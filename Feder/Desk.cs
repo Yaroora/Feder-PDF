@@ -111,7 +111,7 @@ internal sealed partial class Desk:Form {
                 if(exiting)return;
                 RestoreFromMinimized();
                 Activate();BringToFront();
-                foreach(var path in files.Where(IsPdf))Open(path);
+                OpenBatch(files.Where(IsPdf));
             }catch(OperationCanceledException){return;}catch{await Task.Delay(80);}
         }
     }
@@ -214,10 +214,11 @@ internal sealed partial class Desk:Form {
         }catch{return false;}
     }
     FederWindow? Find(string file)=>tabs.FirstOrDefault(t=>string.Equals(t.FilePath,file,StringComparison.OrdinalIgnoreCase));
-    FederWindow Add(string? file,string? pos=null,int index=-1){
+    FederWindow Add(string? file,string? pos=null,int index=-1,bool useSpare=true){
         if(spare is {StartupFailed:true} failed)DiscardFailedSpare(failed);
-        var t=spare??new FederWindow(this,file,pos){Visible=false};
-        if(spare!=null){spare=null;t.Attach(file,pos);}
+        var warm=useSpare?spare:null;
+        var t=warm??new FederWindow(this,file,pos){Visible=false};
+        if(warm!=null){spare=null;t.Attach(file,pos);}
         tabs.Insert(index<0?tabs.Count:index,t);
         if(t.Parent==null)host.Controls.Add(t);return t;
     }
@@ -253,25 +254,69 @@ internal sealed partial class Desk:Form {
         }
         t.Wake();PublishUpdateUi(t,changedTab);strip.Reveal();RefreshTabs();Schedule();
     }
+    FederWindow QueueOpen(string path,FederWindow? blank,bool lazy,out bool attachedBlank){
+        attachedBlank=false;
+        var found=Find(path);
+        if(found!=null)return found;
+        int index=blank!=null&&blank.FilePath==null?tabs.IndexOf(blank):-1;
+        if(index>=0&&blank!=null){
+            if(blank.Started&&!blank.StartupFailed&&!blank.RendererExited){
+                blank.Attach(path,null);attachedBlank=true;return blank;
+            }
+            var g=blank.Group;Drop(blank);
+            var fresh=Add(path,null,index,!lazy);fresh.Group=g;return fresh;
+        }
+        return Add(path,useSpare:!lazy);
+    }
     internal void Open(string path,FederWindow? source=null){
         if(!IsPdf(path)){_=NoticeAsync(FederLocale.T("PDF nicht verfügbar."),path);return;}
-        path=Path.GetFullPath(path);
-        var found=Find(path);
+        var target=QueueOpen(Path.GetFullPath(path),source??active,false,out bool attachedBlank);
+        // An already started blank can finish opening even after the user
+        // switched tabs; do not unexpectedly steal their focus.
+        if(!attachedBlank)SelectTab(target);
+    }
+    internal void OpenBatch(IEnumerable<string> paths,TabGroup? group=null,FederWindow? source=null){
+        // Close/restart may already be evaluating a snapshot of the tabs.
+        // A delayed picker callback cannot add documents to that snapshot.
+        if(IsDisposed||exiting||checking||ModalOpen)return;
+        // A file picker result may arrive after its originating tab changed.
+        // Keep the requested documents, but never steal a newer active tab.
+        if(source!=null&&(!tabs.Contains(source)||source.IsDisposed||source.RendererExited))return;
+        bool reveal=source==null||source==active;
         var blank=source??active;
-        int index=blank!=null&&blank.FilePath==null?tabs.IndexOf(blank):-1;
-        if(found!=null){SelectTab(found);return;}
-        if(index>=0&&blank!=null){
-            if(blank.Started&&!blank.StartupFailed&&!blank.RendererExited){blank.Attach(path,null);return;}
-            var g=blank.Group;Drop(blank);
-            var fresh=Add(path,null,index);fresh.Group=g;SelectTab(fresh);return;
+        FederWindow? last=null;
+        var missing=new List<string>();
+        foreach(var path in paths){
+            if(!IsPdf(path)){missing.Add(path);continue;}
+            // Add unopened documents without consuming the warm renderer or
+            // selecting each intermediate tab. The last target is activated
+            // once, exactly as at session startup.
+            var target=QueueOpen(Path.GetFullPath(path),blank,true,out _);
+            if(blank!=null&&(blank.FilePath!=null||!tabs.Contains(blank)))blank=null;
+            // Assign the actual successfully queued document, never whichever
+            // unrelated tab happens to be active after a failed open.
+            if(group!=null)Assign(target,group);
+            last=target;
         }
-        SelectTab(Add(path));
+        if(last!=null){
+            if(reveal)SelectTab(last);
+            else{strip.Reveal();RefreshTabs();Schedule();}
+        }
+        if(missing.Count>0){
+            var title=FederLocale.T("PDF nicht verfügbar.");
+            var description=string.Join("\n",missing.Take(3))+(missing.Count>3?"\n…":"");
+            var target=reveal?active:source;
+            // A renderer notice is nonmodal: an invalid drop must not cancel
+            // focus or an ongoing edit in whichever tab is open.
+            if(target?.TryBatchOpenNotice(title+"\n"+description)!=true&&reveal)
+                _=NoticeAsync(title,description);
+        }
     }
     internal void AddBlank()=>SelectTab(Add(null));
     internal void Choose(){
         BeginInvoke(new Action(()=>{
             using var d=new OpenFileDialog{Filter="PDF|*.pdf",Multiselect=true};
-            if(d.ShowDialog(this)==DialogResult.OK)foreach(string p in d.FileNames)Open(p);
+            if(d.ShowDialog(this)==DialogResult.OK)OpenBatch(d.FileNames);
         }));
     }
     internal void Reload(FederWindow t){
@@ -322,7 +367,11 @@ internal sealed partial class Desk:Form {
     }
     FormWindowState lastNonMinimized=FormWindowState.Normal;
     static Rectangle CenteredNormalBounds(Rectangle area,Size desired,Size minimum){
-        int w=Math.Max(minimum.Width,Math.Min(desired.Width,area.Width)),h=Math.Max(minimum.Height,Math.Min(desired.Height,area.Height));
+        // On a small monitor a normal window must still be visibly distinct
+        // from its maximized state. Keep a modest inner margin when there is
+        // room, without shrinking below the application's normal minimum size.
+        const int margin=16;
+        int w=Math.Max(minimum.Width,Math.Min(desired.Width,area.Width-2*margin)),h=Math.Max(minimum.Height,Math.Min(desired.Height,area.Height-2*margin));
         return new Rectangle(area.Left+Math.Max(0,(area.Width-w)/2),area.Top+Math.Max(0,(area.Height-h)/2),w,h);
     }
     static Rectangle RelativeMaximizeBounds(Rectangle monitor,Rectangle area){area.Offset(-monitor.Left,-monitor.Top);return area;}

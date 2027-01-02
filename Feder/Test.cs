@@ -9,13 +9,17 @@ partial class Desk{
  static void Log(object? x)=>File.AppendAllText("qa32.log",x+"\n");
  static async Task Ready(FederWindow t,bool pdf=true){
   var clock=Stopwatch.StartNew();
-  await Task.Delay(70);while(clock.ElapsedMilliseconds<8500){
+  // A newly provisioned Windows runner may cold-start WebView2 slowly.
+  // Wait for real readiness rather than calling ExecuteScript on an uninitialized control.
+  await Task.Delay(70);while(clock.ElapsedMilliseconds<30000){
+    if(t.IsDisposed||t.RendererExited)throw new Exception("TEST viewer disposed or renderer exited before readiness");
     if(t.Core!=null&&t.Core.Source.StartsWith("https")&&await t.Run(pdf?"!!(window.federTabState && PDFViewerApplication.pagesCount && document.querySelector('.page canvas') && document.querySelector('.annotationEditorLayer'))":"!!window.federTabState")=="true"){
         Log("ready "+Path.GetFileName(t.FilePath)+" "+clock.ElapsedMilliseconds);return;
     }
     await Task.Delay(25);
   }
-  throw new Exception("timeout "+t.Core?.Source+" "+await t.Run("[document.title,window.errors,document.body.innerText.slice(0,180)]"));
+  var diagnostic=t.Core==null?"CoreWebView2 uninitialized; startupFailed="+t.StartupFailed:await t.Run("[document.title,window.errors,document.body.innerText.slice(0,180)]");
+  throw new Exception("TEST viewer readiness timeout "+t.Core?.Source+" "+diagnostic);
  }
  async Task Snap(string name){
    using var f=File.Create(name+".png");await active!.Core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,f);
@@ -113,6 +117,12 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
      strip.Toggle(g);await Task.Delay(60);Bar("mid33");await Task.Delay(200);Bar("fold32");
      MaximizeOrRestore();Log(WindowState+" "+Bounds);MaximizeOrRestore();Log(WindowState+" "+Bounds);
    }else if(task=="host5111"){await TestHost5111();
+   }else if(task=="batchopen5111"){await TestBatchOpen5111();
+   }else if(task=="selectionux5111"){await TestSelectionUX5111();
+   }else if(task=="access5111"){await TestAccess5111();
+   }else if(task=="modeintent5111"){await TestModeIntent5111();
+   }else if(task=="toolthrough5111"||task=="toolobserve5111"){await TestToolThrough5111();
+   }else if(task=="textshape5111"||task=="textshapeobserve5111"){await TestTextOverShapes5111();
    }else if(task=="restore"){
      Log("tabs "+tabs.Count+" "+active!.Group?.Name+" "+active.Group?.ColorIndex+" "+active.Group?.Collapsed+" shared="+(tabs[0].Group==tabs[1].Group));
      Bar("restore32");SelectTab(tabs[0]);await Ready(active!);Bar("unfold32");

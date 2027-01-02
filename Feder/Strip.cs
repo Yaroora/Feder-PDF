@@ -118,6 +118,11 @@ internal sealed class Strip:Control{
  }
  internal void TestDrop(Point target)=>OnMouseUp(new(MouseButtons.Left,1,target.X,target.Y,0));
  internal Rectangle TestAddBox(){Arrange(false);return items.First(i=>i.Kind=="add").Box;}
+ internal void TestFilesDrop(string[] paths,Point p){
+  var data=new DataObject();data.SetData(DataFormats.FileDrop,paths);
+  var screen=PointToScreen(p);
+  OnDragDrop(new DragEventArgs(data,0,screen.X,screen.Y,DragDropEffects.Copy,DragDropEffects.Copy));
+ }
  internal void TestHover(Point p){OnMouseMove(new MouseEventArgs(MouseButtons.None,0,p.X,p.Y,0));}
  internal void TestMove(TabGroup g,TabGroup target){
   Arrange(false);
@@ -325,7 +330,7 @@ internal sealed class Strip:Control{
  protected override void OnDragEnter(DragEventArgs e){if(e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=DragDropEffects.Copy;}
  protected override void OnDragDrop(DragEventArgs e){
   var g=Hit(PointToClient(new(e.X,e.Y)))?.Group;
-  if(e.Data?.GetData(DataFormats.FileDrop) is string[] files)foreach(var p in files.Where(f=>f.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))){desk.Open(p);if(g!=null&&desk.active!=null)desk.Assign(desk.active,g);}
+  if(e.Data?.GetData(DataFormats.FileDrop) is string[] files)desk.OpenBatch(files.Where(f=>f.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)),g);
  }
  protected override void OnPaint(PaintEventArgs e){
   var gr=e.Graphics;gr.SmoothingMode=SmoothingMode.AntiAlias;

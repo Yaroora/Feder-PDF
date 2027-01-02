@@ -1,0 +1,22 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  focus() {\n    if (this.div && !this.div.contains(document.activeElement)) {\n      setTimeout(() => this.div?.focus({\n        preventScroll: true\n      }), 0);\n    }\n  }",
+    "new": "  focus() {\n    if (this.div && !this.div.contains(document.activeElement)) {\n      const intent = globalThis.federModeIntent?.();\n      const div = this.div;\n      setTimeout(() => {\n        if (intent !== globalThis.federModeIntent?.() || this.div !== div || !div.isConnected) return;\n        div.focus({preventScroll: true});\n      }, 0);\n    }\n  }"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    this.#moveInDOMTimeout = setTimeout(() => {\n      this.#moveInDOMTimeout = null;\n      this.parent?.moveEditorInDOM(this);\n    }, 0);",
+    "new": "    const intent = globalThis.federModeIntent?.();\n    this.#moveInDOMTimeout = setTimeout(() => {\n      this.#moveInDOMTimeout = null;\n      // Preserve accessibility order/geometry even after a new mode choice,\n      // but a stale movement must not restore an obsolete focus owner.\n      this.parent?.moveEditorInDOM(this, intent === globalThis.federModeIntent?.());\n    }, 0);"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  moveEditorInDOM(editor) {\n    if(editor.editorType===\"freetext\"&&editor.isInEditMode())return;",
+    "new": "  moveEditorInDOM(editor, restoreFocus = true) {\n    if(editor.editorType===\"freetext\"&&editor.isInEditMode())return;"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    if (editor.div.contains(activeElement) && !this.#editorFocusTimeoutId) {\n      editor._focusEventsAllowed = false;\n      this.#editorFocusTimeoutId = setTimeout(() => {\n        this.#editorFocusTimeoutId = null;\n        if (!editor.div.contains(document.activeElement)) {",
+    "new": "    if (restoreFocus && editor.div.contains(activeElement) && !this.#editorFocusTimeoutId) {\n      const intent = globalThis.federModeIntent?.();\n      editor._focusEventsAllowed = false;\n      this.#editorFocusTimeoutId = setTimeout(() => {\n        this.#editorFocusTimeoutId = null;\n        if (intent !== globalThis.federModeIntent?.() || !editor.div?.isConnected || editor.parent !== this || !activeElement.isConnected) {\n          editor._focusEventsAllowed = true;\n          return;\n        }\n        if (!editor.div.contains(document.activeElement)) {"
+  }
+]
