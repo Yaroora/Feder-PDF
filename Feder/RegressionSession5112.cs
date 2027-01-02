@@ -46,7 +46,7 @@ partial class Desk {
   string a=Path.Combine(dir,"first.pdf"),b=Path.Combine(dir,"second.pdf");MakeResourceFixture(a,0);MakeResourceFixture(b,0);
   var one=Add(a,useSpare:false);var two=Add(b,useSpare:false);
   var group=new TabGroup{Name="Session QA group",ColorIndex=10};
-  one.Group=two.Group=group;SelectTab(two);await Ready(two);
+  one.Group=two.Group=group;SelectTab(two);two=active!;await Ready(two);
   timer.Stop();group.Collapsed=true;
   string posA="{\"page\":1,\"zoom\":\"page-fit\"}",posB="{\"page\":1,\"stamp\":\""+Guid.NewGuid().ToString("N")+"\"}";
   one.Position=posA;two.Position=posB;
