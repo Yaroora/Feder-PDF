@@ -53,8 +53,20 @@ partial class Desk {
         verifyingRestart=false;
         UpdateReady(true);
         pendingUpdate=original;UpdateCloseFailed();
-        Check(updateUi.kind=="ready"&&updateUi.open&&updateInstaller==pendingUpdate,"save failure retains ready installer for retry");
-        pendingUpdate=null;
+        Check(updateUi.kind=="ready"&&updateUi.open&&updateInstaller==original&&pendingUpdate==null,"save failure retains ready installer without arming later close");
+        // Verify the real download digest with a disposable file, but never launch it.
+        // ModalOpen deliberately prevents the installation exit in both code paths.
+        var modalFixture=new ModalRequest{Tab=t};
+        modal=modalFixture;
+        try{
+            updateOffer=synthetic with{Sha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(original)))};
+            UpdateReady(true);
+            await RestartUpdate();
+            Check(updateUi.kind=="ready"&&updateUi.open&&updateInstaller==original&&pendingUpdate==null&&!modalFixture.Completion.Task.IsCompleted,"verified restart blocked by existing modal leaves it open and installer ready");
+            pendingUpdate=original;UpdateReady(false);
+            Close();
+            Check(!IsDisposed&&!exiting&&!checking&&modalFixture.Completion.Task.IsCompletedSuccessfully&&pendingUpdate==null&&updateUi.kind=="ready"&&updateUi.open&&updateInstaller==original,"modal-blocked FormClosing consumes installation intent and retains retry");
+        }finally{modal=null;pendingUpdate=null;updateOffer=synthetic;UpdateReady(true);}
         await RestartUpdate();
         Check(updateUi.kind=="error"&&pendingUpdate==null&&updateInstaller==null,"invalid digest fails closed without restart");
         try{File.Delete(original);}catch{}

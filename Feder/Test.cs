@@ -112,9 +112,14 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
      Log("100 toggles "+sw.Elapsed.TotalMilliseconds);
      strip.Toggle(g);await Task.Delay(60);Bar("mid33");await Task.Delay(200);Bar("fold32");
      MaximizeOrRestore();Log(WindowState+" "+Bounds);MaximizeOrRestore();Log(WindowState+" "+Bounds);
+   }else if(task=="host5111"){await TestHost5111();
    }else if(task=="restore"){
      Log("tabs "+tabs.Count+" "+active!.Group?.Name+" "+active.Group?.ColorIndex+" "+active.Group?.Collapsed+" shared="+(tabs[0].Group==tabs[1].Group));
      Bar("restore32");SelectTab(tabs[0]);await Ready(active!);Bar("unfold32");
+   }else if(task=="render5111"){await TestRender5111();
+   }else if(task=="textdragfocus5111"){await TestTextDragFocus5111();
+   }else if(task=="textsafety5111"){await TestTextSafety5111();
+   }else if(task=="storage5111"){await active!.TestStorage5111();
    }else if(task=="arrows5110"){await TestArrows5110();
    }else if(task=="perf5110"){await TestPerf5110();
    }else if(task=="focus5109"){await TestFocus5109();

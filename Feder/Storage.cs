@@ -6,19 +6,41 @@ using System.Diagnostics;
 using Microsoft.Win32;
 partial class FederWindow {
     string? current,baseline;
-    bool writing;
-    FileStream? stream;
-    string? temp;
-    string Versions=>Path.Combine(root,"Versionen",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(current!.ToUpperInvariant()))));
+    // Exactly one operation owns a staged path and one increment of saving.
+    // The worker sees immutable file identities, never mutable UI fields.
+    enum WritePhase { Receiving, Committing, Restoring }
+    sealed class WriteOperation(string path,string oldHash,string versions,string staged,WritePhase phase,string? ticket){
+        internal readonly string Path=path, Baseline=oldHash, Versions=versions, Staged=staged;
+        internal readonly string? Ticket=ticket;
+        internal WritePhase Phase=phase;
+        internal FileStream? Stream;
+    }
+    sealed record RestoreApproval(string Ticket,string Path,string Baseline,string Id);
+    RestoreApproval? approvedRestore;
+    WriteOperation? writeOperation;
+    bool writing=>writeOperation!=null;
+    string VersionsFor(string path)=>Path.Combine(root,"Versionen",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()))));
+    string Versions=>VersionsFor(current!);
+#if TEST
+    Func<Task>? holdBeforeCommit,holdBeforeRestoreValidation;
+#endif
     static string Hash(string path){
         using var f=File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(f));
     }
-    void Reply(object msg){if(!IsDisposed&&view.CoreWebView2!=null)view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msg));}
+    void Reply(object msg){if(!IsDisposed&&!rendererExited&&view.CoreWebView2!=null)view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msg));}
     async void Receive(CoreWebView2WebMessageReceivedEventArgs e){
-        if(!e.Source.StartsWith(Origin+"/web/viewer.html?file="))return;
+        if(IsDisposed||rendererExited||!e.Source.StartsWith(Origin+"/web/viewer.html?file="))return;
+        try{await HandleRequest(e.TryGetWebMessageAsString(),e);}
+        catch(Exception ex){RequestError(ex);}
+    }
+    void RequestError(Exception ex){
+        // Settings, history, spelling and UI messages cannot abort a save.
+        // Their failure must not send the editor's transactional "error" event.
+        try{Reply(new{action="notice",text=ex.Message});}catch{}
+    }
+    async Task HandleRequest(string msg,CoreWebView2WebMessageReceivedEventArgs? e=null){
         try{
-            string msg=e.TryGetWebMessageAsString();
             switch(msg){
                 case string req when req.StartsWith("federUpdate:"):desk.ReceiveUpdateUi(this,req[12..]);break;
                 case string req when req.StartsWith("federModal:"):desk.ReceiveModal(this,req[11..]);break;
@@ -41,18 +63,28 @@ partial class FederWindow {
                     var numbers=req[7..].Split(',').Select(int.Parse).ToArray();
                     File.WriteAllText(Limits,JsonSerializer.Serialize(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)}));Usage();break;
                 case "file":
-                    if(e.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file || !File.Exists(file.Path)||!file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Bitte eine lokale PDF auswählen."));
+                    if(e?.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file || !file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Bitte eine lokale PDF auswählen."));
                     string path=Path.GetFullPath(file.Path);
+                    if(!File.Exists(path)){
+                        ResetFailedOpen(path);
+                        Reply(new{action="notice",text=FederLocale.T("Datei verschoben oder nicht mehr verfügbar.")});break;
+                    }
                     if(current!=null||FilePath==null||!string.Equals(path,FilePath,StringComparison.OrdinalIgnoreCase)){
                         desk.Open(path,this);return;
                     }
                     current=path;
-                    try{baseline=await Task.Run(()=>Hash(path));}
-                    catch{current=null;throw;}
+                    try{
+                        var hash=await Task.Run(()=>Hash(path));
+                        if(IsDisposed||rendererExited||current!=path)break;
+                        baseline=hash;
+                    }catch(Exception ex){
+                        if(current==path){current=null;ResetFailedOpen(path);}
+                        Reply(new{action="load-error",message=ex.Message});break;
+                    }
                     if(!IsDisposed)Reply(new{action="load",spot=Position,saved=File.GetLastWriteTimeUtc(path)});break;
-                case "reset":if(!writing){picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
+                case "reset":if(!writing){approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
                 case "batch":
-                    var files=e.AdditionalObjects.OfType<CoreWebView2File>().Select(o=>o.Path).Where(p=>p.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)).ToArray();
+                    var files=(e??throw new InvalidOperationException()).AdditionalObjects.OfType<CoreWebView2File>().Select(o=>o.Path).Where(p=>p.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)).ToArray();
                     desk.BeginInvoke(new Action(()=>{foreach(var f in files)desk.Open(f);}));break;
                 case "open":desk.Choose();break;
                 case "new":desk.AddBlank();break;
@@ -62,49 +94,24 @@ partial class FederWindow {
                     Reply(new{action="history",list});break;
                 case string req when req.StartsWith("restorePrompt:"):
                     string item=req[14..];
-                    if(desk.active!=this||writing||current==null||item!=Path.GetFileName(item)||!item.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)||!File.Exists(Path.Combine(Versions,item)))break;
-                    if(await desk.PromptAsync(FederLocale.T("Diese Version wiederherstellen?"),item[..Math.Min(19,item.Length)]+"\n"+FederLocale.T("Der aktuelle Stand bleibt im Verlauf."),FederLocale.T("Wiederherstellen"),DialogResult.Yes,FederLocale.T("Abbrechen"))==DialogResult.Yes&&!IsDisposed&&desk.active==this)
-                        Reply(new{action="restore-approved",id=item});
+                    if(desk.active!=this||writing||current==null||baseline==null||item!=Path.GetFileName(item)||!item.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)||!File.Exists(Path.Combine(Versions,item)))break;
+                    var requested=new RestoreApproval(Guid.NewGuid().ToString("D"),current,baseline,item);
+                    approvedRestore=null;
+                    if(await desk.PromptAsync(FederLocale.T("Diese Version wiederherstellen?"),item[..Math.Min(19,item.Length)]+"\n"+FederLocale.T("Der aktuelle Stand bleibt im Verlauf."),FederLocale.T("Wiederherstellen"),DialogResult.Yes,FederLocale.T("Abbrechen"))==DialogResult.Yes&&!IsDisposed&&desk.active==this&&!writing&&current==requested.Path&&baseline==requested.Baseline){
+                        approvedRestore=requested;
+                        Reply(new{action="restore-approved",ticket=requested.Ticket,id=requested.Id});
+                    }
                     break;
                 case "close":desk.CloseOne(this);break;
-                case "begin":
-                    if(current==null||writing||baseline==null)throw new IOException(FederLocale.T("Datei noch nicht bereit."));
-                    writing=true;saving++;
-                    temp=Path.Combine(Path.GetDirectoryName(current)!,".Feder-"+Guid.NewGuid()+".tmp");
-                    stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072);
-                    Reply(new{action="next"});break;
-                case "end":
-                    if(stream==null||current==null||temp==null)throw new IOException(FederLocale.T("Übertragung unterbrochen."));
-                    stream.Dispose();stream=null;
-                    await Task.Run(()=>Commit(temp));
-                    writing=false;saving--;temp=null;
-                    Reply(new{action="saved",saved=File.GetLastWriteTimeUtc(current)});break;
-                case "abort":Abort();break;
+                case string save when save.StartsWith("save:"):await HandleSaveRequest(save);break;
+                case string restore when restore.StartsWith("restore:"):await RestoreWrite(restore[8..]);break;
                 default:
-                    if(msg.StartsWith("data:")&&stream!=null){
-                        stream.Write(Convert.FromBase64String(msg.Substring(5)));Reply(new{action="next"});
-                    }else if(msg.StartsWith("restore:")){
-                        if(writing){Reply(new{action="restore-error",message=FederLocale.T("Speichern läuft noch. Bitte erneut versuchen.")});break;}
-                        if(current==null||baseline==null)throw new IOException(FederLocale.T("Datei noch nicht bereit."));
-                        var id=msg.Substring(8);
-                        if(id!=Path.GetFileName(id)||!id.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Ungültige Version."));
-                        var old=Path.Combine(Versions,id);
-                        if(!File.Exists(old))throw new IOException(FederLocale.T("Diese Version ist nicht mehr verfügbar."));
-                        writing=true;saving++;
-                        temp=Path.Combine(Path.GetDirectoryName(current)!,".Feder-"+Guid.NewGuid()+".tmp");
-                        await Task.Run(()=>{File.Copy(old,temp);File.SetAttributes(temp,File.GetAttributes(temp)&~FileAttributes.ReadOnly);});
-                        // Parse the staged version independently before touching the original.
-                        var stagedHash=await Task.Run(()=>Hash(temp));
-                        await ValidateRestore(temp);
-                        await Task.Run(()=>{if(Hash(temp)!=stagedHash)throw new IOException(FederLocale.T("Version wurde während der Prüfung verändert."));Commit(temp);});
-                        temp=null;saving--;writing=false;
-                        desk.BeginInvoke(new Action(()=>desk.Reload(this)));
-                    }else if(msg.StartsWith("scale:")&&int.TryParse(msg[6..],out int size)){
+                    if(msg.StartsWith("scale:")&&int.TryParse(msg[6..],out int size)){
                         view.ZoomFactor=Math.Clamp(size,90,160)/100.0;
                     }
                     break;
             }
-        }catch(Exception ex){Abort();Reply(new{action="error",message=ex.Message});}
+        }catch(Exception ex){RequestError(ex);}
     }
     async Task ValidateRestore(string path){
         var c=view.CoreWebView2;
@@ -124,41 +131,159 @@ partial class FederWindow {
             try{await c.ExecuteScriptAsync("document.getElementById('"+id+"')?.remove()");}catch{}
         }
     }
-    void Abort(){
-        if(!writing)return;
-        stream?.Dispose();stream=null;writing=false;saving--;
-        try{if(temp!=null)File.Delete(temp);}catch{}temp=null;
+    WriteOperation StartWrite(WritePhase phase,string? ticket=null){
+        if(current==null||baseline==null||writing)throw new IOException(FederLocale.T("Datei noch nicht bereit."));
+        var staged=Path.Combine(Path.GetDirectoryName(current)!,".Feder-"+Guid.NewGuid()+".tmp");
+        var op=new WriteOperation(current,baseline,Versions,staged,phase,ticket);
+        // CreateNew ensures this operation owns the staging file. No counter
+        // or transaction is published before successful creation.
+        op.Stream=new FileStream(staged,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072);
+        approvedRestore=null;writeOperation=op;saving++;
+        return op;
     }
-    void Commit(string staged){
+    static void CloseWriteStream(WriteOperation op){
+        var file=op.Stream;op.Stream=null;file?.Dispose();
+    }
+    void FinishWrite(WriteOperation op){
+        if(!ReferenceEquals(writeOperation,op))return;
+        try{CloseWriteStream(op);}catch{}
+        // File.Replace consumes the staged file on success; on failure only
+        // the unique owned staging path is removed, never the original.
+        try{File.Delete(op.Staged);}catch{}
+        writeOperation=null;saving--;
+    }
+    async Task HandleSaveRequest(string message){
+        int separator=message.IndexOf(':',5);
+        if(separator<0||!Guid.TryParseExact(message.AsSpan(5,separator-5),"D",out _))return;
+        string ticket=message[5..separator], command=message[(separator+1)..];
+        if(command=="begin"){BeginSave(ticket);return;}
+        // No data, end or abort from another transaction may affect this one.
+        if(writeOperation?.Ticket!=ticket)return;
+        if(command=="end")await EndSave();
+        else if(command=="abort")AbortReceiving();
+        else if(command.StartsWith("data:"))WriteChunk(command);
+    }
+    void BeginSave(string ticket){
+        if(writing){
+            // A new job must not wait forever or consume an older job's ack.
+            // A repeated begin for the same job is simply ignored.
+            if(writeOperation?.Ticket!=ticket)Reply(new{action="save-error",ticket,message=FederLocale.T("Speichern läuft noch. Bitte erneut versuchen.")});
+            return;
+        }
+        WriteOperation? op=null;
+        try{op=StartWrite(WritePhase.Receiving,ticket);Reply(new{action="next",ticket});}
+        catch(Exception ex){if(op!=null)FinishWrite(op);Reply(new{action="save-error",ticket,message=ex.Message});}
+    }
+    void WriteChunk(string message){
+        var op=writeOperation;
+        if(op?.Phase!=WritePhase.Receiving||op.Stream==null)return; // Late packet.
+        try{op.Stream.Write(Convert.FromBase64String(message[5..]));Reply(new{action="next",ticket=op.Ticket});}
+        catch(Exception ex){FinishWrite(op);Reply(new{action="save-error",ticket=op.Ticket,message=ex.Message});}
+    }
+    void AbortReceiving(){
+        var op=writeOperation;
+        // Once the stream has been handed to the commit/restore path, that
+        // operation alone completes and releases its reservation. A late
+        // abort cannot delete its input or decrement saving prematurely.
+        if(op?.Phase==WritePhase.Receiving)FinishWrite(op);
+    }
+    // Called on the UI thread only after an actual renderer/browser exit.
+    // An orphaned receive has no producer; a native commit/restore still runs
+    // to completion and retains its staged path and saving reservation.
+    internal void CancelReceiveOnRendererExit(){
+        approvedRestore=null;AbortReceiving();
+    }
+    async Task EndSave(){
+        var op=writeOperation;
+        if(op?.Phase!=WritePhase.Receiving)return;
+        op.Phase=WritePhase.Committing;
+        object response;
+        try{
+            CloseWriteStream(op);
+#if TEST
+            if(holdBeforeCommit!=null)await holdBeforeCommit();
+#endif
+            var next=await Task.Run(()=>Commit(op));
+            baseline=next;
+            response=new{action="saved",ticket=op.Ticket,saved=File.GetLastWriteTimeUtc(op.Path)};
+        }catch(Exception ex){
+            response=new{action="save-error",ticket=op.Ticket,message=ex.Message};
+        }finally{FinishWrite(op);}
+        Reply(response);
+    }
+    async Task RestoreWrite(string request){
+        int separator=request.IndexOf(':');
+        if(separator<0||!Guid.TryParseExact(request.AsSpan(0,separator),"D",out _))return;
+        string ticket=request[..separator],id=request[(separator+1)..];
+        var approval=approvedRestore;
+        // A repeated request from the running restore must be ignored, not
+        // treated as a failure of that restore. All other stale requests
+        // receive an error bound only to their own ticket.
+        if(writeOperation?.Phase==WritePhase.Restoring&&writeOperation.Ticket==ticket)return;
+        if(approval?.Ticket!=ticket){Reply(new{action="restore-error",ticket,message=FederLocale.T("Ungültige Version.")});return;}
+        approvedRestore=null; // One-time approval, even on validation failure.
+        if(approval.Id!=id||approval.Path!=current||approval.Baseline!=baseline){Reply(new{action="restore-error",ticket,message=FederLocale.T("Ungültige Version.")});return;}
+        if(writing){Reply(new{action="restore-error",ticket,message=FederLocale.T("Speichern läuft noch. Bitte erneut versuchen.")});return;}
+        WriteOperation? op=null;
+        bool restored=false;string? failure=null;
+        try{
+            if(current==null||baseline==null)throw new IOException(FederLocale.T("Datei noch nicht bereit."));
+            if(id!=Path.GetFileName(id)||!id.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Ungültige Version."));
+            var old=Path.Combine(Versions,id);
+            if(!File.Exists(old))throw new IOException(FederLocale.T("Diese Version ist nicht mehr verfügbar."));
+            op=StartWrite(WritePhase.Restoring,ticket);
+            var operation=op;
+            var output=operation.Stream!;
+            await Task.Run(()=>{using var input=File.OpenRead(old);input.CopyTo(output);});
+            CloseWriteStream(operation);
+            // Parse the exact staged copy before committing it; preserve the
+            // existing baseline conflict and backup verification checks.
+            var stagedHash=await Task.Run(()=>Hash(operation.Staged));
+#if TEST
+            if(holdBeforeRestoreValidation!=null)await holdBeforeRestoreValidation();
+#endif
+            await ValidateRestore(operation.Staged);
+            var next=await Task.Run(()=>{
+                if(Hash(operation.Staged)!=stagedHash)throw new IOException(FederLocale.T("Version wurde während der Prüfung verändert."));
+                return Commit(operation);
+            });
+            baseline=next;restored=true;
+        }catch(Exception ex){failure=ex.Message;}
+        finally{if(op!=null)FinishWrite(op);}
+        if(failure!=null)Reply(new{action="restore-error",ticket,message=failure});
+        else if(restored&&!IsDisposed)desk.BeginInvoke(new Action(()=>desk.Reload(this)));
+    }
+    string Commit(WriteOperation op){
+        var staged=op.Staged;
         using(var f=File.OpenRead(staged)){
             var header=new byte[1024];int count=f.Read(header);
             if(!Encoding.ASCII.GetString(header,0,count).Contains("%PDF-"))throw new IOException(FederLocale.T("Ungültige PDF. Original unverändert."));
             f.Seek(-Math.Min(4096,f.Length),SeekOrigin.End);
             if(!new StreamReader(f).ReadToEnd().Contains("%%EOF"))throw new IOException(FederLocale.T("Unvollständiger Export."));
         }
-        Directory.CreateDirectory(Versions);
-        using var gate=new FileStream(Path.Combine(Versions,"write.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        Directory.CreateDirectory(op.Versions);
+        using var gate=new FileStream(Path.Combine(op.Versions,"write.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         var next=Hash(staged);
-        if(Hash(current!)!=baseline)throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über „Kopie speichern“ sichern."));
-        if(next==baseline){File.Delete(staged);return;}
-        var bak=Path.Combine(Versions,DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".pdf");
-        File.Copy(current!,bak);
-        if(Hash(bak)!=baseline)throw new IOException(FederLocale.T("Versionskonflikt. Bitte eine Kopie speichern."));
-        try { File.Replace(staged,current!,null); }
+        if(Hash(op.Path)!=op.Baseline)throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über „Kopie speichern“ sichern."));
+        if(next==op.Baseline){File.Delete(staged);return next;}
+        var bak=Path.Combine(op.Versions,DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".pdf");
+        File.Copy(op.Path,bak);
+        if(Hash(bak)!=op.Baseline)throw new IOException(FederLocale.T("Versionskonflikt. Bitte eine Kopie speichern."));
+        try { File.Replace(staged,op.Path,null); }
         catch {
             // A failed replacement must not accumulate duplicate versions.
             try {
                 // Retain the recovery copy if an external actor changed/removed
                 // the original during replacement, or if checking it fails.
-                if (File.Exists(current!) && Hash(current!) == baseline) {
+                if (File.Exists(op.Path) && Hash(op.Path) == op.Baseline) {
                     File.SetAttributes(bak, File.GetAttributes(bak) & ~FileAttributes.ReadOnly);
                     File.Delete(bak);
                 }
             } catch { }
             throw;
         }
-        baseline=next;
-        try{TrimVersions();}catch{}
+        try{TrimVersions(op.Versions);}catch{}
+        return next;
     }
     internal static void RemoveApp(){
         if(!FederPrompt.Ask(null,FederLocale.T("Feder deinstallieren?"),FederLocale.T("Feder deinstallieren? Lokale PDF-Versionen bleiben erhalten."),FederLocale.T("Deinstallieren"),FederLocale.T("Abbrechen")))return;

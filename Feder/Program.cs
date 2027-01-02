@@ -16,9 +16,11 @@ internal sealed partial class FederWindow : UserControl {
     internal string? Position;
     internal bool Changed;
     readonly Desk desk;
-    bool started,ready,picking;
+    bool started,ready,picking,startupFailed,rendererExited;
     internal TabGroup? Group;
     internal bool Started=>started;
+    internal bool StartupFailed=>startupFailed;
+    internal bool RendererExited=>rendererExited;
     static Task<CoreWebView2Environment>? sharedEnv;
     static Task<string>? sharedAssets;
     internal void Attach(string? path,string? pos){
@@ -26,6 +28,7 @@ internal sealed partial class FederWindow : UserControl {
         if(ready&&path!=null)OpenBlank(path);
     }
     void SetReady(){
+        if(IsDisposed||startupFailed||rendererExited)return;
         MemoryTarget(!Visible);
         ready=true;desk.PublishUpdateUi(this);
         if(FilePath!=null)OpenBlank(FilePath);
@@ -42,21 +45,39 @@ internal sealed partial class FederWindow : UserControl {
         Dock=DockStyle.Fill;BackColor=Color.FromArgb(22,30,35);
         Controls.Add(view);
     }
-    void MemoryTarget(bool low){if(IsDisposed||view.CoreWebView2==null)return;try{view.CoreWebView2.MemoryUsageTargetLevel=low?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}catch(System.Runtime.InteropServices.COMException){}}
-    internal void DeactivateTool(){if(ready&&!IsDisposed){Reply(new{action="deactivate"});MemoryTarget(true);}}
+    void MemoryTarget(bool low){if(IsDisposed||rendererExited||view.CoreWebView2==null)return;try{view.CoreWebView2.MemoryUsageTargetLevel=low?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}catch(System.Runtime.InteropServices.COMException){}}
+    internal void DeactivateTool(){if(ready&&!IsDisposed&&!rendererExited){Reply(new{action="deactivate"});MemoryTarget(true);}}
     internal async void Wake(){
+        if(IsDisposed||startupFailed||rendererExited)return;
         if(started){
             if(ready){MemoryTarget(false);view.Focus();Reply(new{action="activate"});if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);}
             return;
         }
         started=true;
         try{await StartViewer();}
-        catch(Exception ex){if(!IsDisposed)await desk.NoticeAsync("Feder PDF",ex.Message);}
+        catch(Exception ex){
+            if(IsDisposed)return;
+            // A failed, partially initialized control is not reused in place.
+            // Re-select the tab to create a fresh control; a failed spare is discarded.
+            if(!ready&&current==null&&!Changed){startupFailed=true;if(desk.DiscardFailedSpare(this))return;}
+            if(!IsDisposed)await desk.NoticeAsync("Feder PDF",ex.Message);
+        }
     }
     internal async Task<bool> CanClose(bool automatic=false){
+        if(startupFailed)return !Changed&&current==null&&!writing&&saving==0;
+        // A renderer exit makes the dirty state unknowable. Never automatically
+        // discard it, including during an update or whole-app close.
+        if(rendererExited&&!startupFailed){
+            if(automatic)return false;
+            if(saving!=0||writing){await desk.NoticeAsync("Feder PDF",FederLocale.T("Speichern läuft noch. Bitte erneut schließen, sobald die Datei gespeichert ist."));return false;}
+            return await desk.PromptAsync(FederLocale.T("Speichern fehlgeschlagen"),
+                FederLocale.T("Der PDF-Editor reagiert nicht mehr. Nicht gespeicherte Änderungen können nicht überprüft werden. Tab ohne Speichern schließen?"),
+                FederLocale.T("Nicht speichern"),DialogResult.Yes,FederLocale.T("Abbrechen"))==DialogResult.Yes;
+        }
         if(!started||!ready||view.CoreWebView2==null)return !Changed;
-        if(!await WaitIdle())return false;
+        if(!await WaitIdle()||rendererExited)return false;
         var state=await view.ExecuteScriptAsync("window.federTabState?.()");
+        if(rendererExited)return false;
         if(state=="null")return !Changed;
         using var info=JsonDocument.Parse(state);
         var status=info.RootElement;
@@ -64,19 +85,27 @@ internal sealed partial class FederWindow : UserControl {
         if(!status.GetProperty("dirty").GetBoolean())return true;
         if(automatic){
             await view.ExecuteScriptAsync("window.federSave()");
-            return await WaitIdle()&&await view.ExecuteScriptAsync("window.federDirty?.()")=="false";
+            return await WaitIdle()&&!rendererExited&&await view.ExecuteScriptAsync("window.federDirty?.()")=="false"&&!rendererExited;
         }
         var answer=await desk.PromptAsync(FederLocale.T("Änderungen speichern?"),FederLocale.T("Änderungen in „")+Path.GetFileName(FilePath)+FederLocale.T("“ vor dem Schließen speichern?"),FederLocale.T("Speichern"),DialogResult.Yes,FederLocale.T("Nicht speichern"),DialogResult.No,FederLocale.T("Abbrechen"),DialogResult.Cancel);
-        if(answer==DialogResult.Cancel)return false;
+        if(rendererExited||answer==DialogResult.Cancel)return false;
         if(answer==DialogResult.No)return true;
         await view.ExecuteScriptAsync("window.federSave()");
-        return await WaitIdle()&&await view.ExecuteScriptAsync("window.federDirty?.()")=="false";
+        return await WaitIdle()&&!rendererExited&&await view.ExecuteScriptAsync("window.federDirty?.()")=="false"&&!rendererExited;
     }
     async Task<bool> WaitIdle(){
-        for(int i=0;i<300;i++){
-            if(saving==0&&await view.ExecuteScriptAsync("window.federBusy?.()")!="true")return true;
-            await Task.Delay(100);
-        }
+        var clock=Stopwatch.StartNew();
+        var budget=TimeSpan.FromSeconds(30);
+        try{
+            while(clock.Elapsed<budget){
+                if(rendererExited)return false;
+                if(saving==0){
+                    var remaining=budget-clock.Elapsed;if(remaining<=TimeSpan.Zero)break;
+                    if(await view.ExecuteScriptAsync("window.federBusy?.()").WaitAsync(remaining)!="true")return !rendererExited;
+                }
+                await Task.Delay(100);
+            }
+        }catch(TimeoutException){/* A stuck renderer must not block closing forever. */}
         await desk.NoticeAsync("Feder PDF",FederLocale.T("Speichern läuft noch. Bitte erneut schließen, sobald die Datei gespeichert ist."));return false;
     }
     internal Task<string> Run(string js)=>view.ExecuteScriptAsync(js);
@@ -94,17 +123,43 @@ internal sealed partial class FederWindow : UserControl {
         }
         return dir;
     }
+    // Only clear a failed initial load, never a different or already open document.
+    void ResetFailedOpen(string path){
+        if(IsDisposed||current!=null||writing||!string.Equals(FilePath,path,StringComparison.OrdinalIgnoreCase))return;
+        FilePath=null;Position=null;baseline=null;Changed=false;
+        desk.RefreshTabs();desk.Schedule();
+    }
     internal async void OpenBlank(string path){
-        if(picking||current!=null)return;
+        if(picking||current!=null||startupFailed||rendererExited)return;
         picking=true;FilePath=path;desk.RefreshTabs();desk.Schedule();
         try{await Pick(path);}
-        catch(Exception ex){if(!IsDisposed){FilePath=null;desk.RefreshTabs();await desk.NoticeAsync("Feder PDF",ex.Message);}}
+        catch(Exception ex){if(!IsDisposed){ResetFailedOpen(path);await desk.NoticeAsync("Feder PDF",ex.Message);}}
         finally{picking=false;}
     }
+    internal static Task<T> RetrySharedInitialization<T>(ref Task<T>? cached,Func<Task<T>> create){
+        // Only faulted/cancelled shared initialization is retried. A healthy
+        // or in-flight environment/asset task remains shared by every tab.
+        if(cached==null||cached.IsFaulted||cached.IsCanceled)cached=create();
+        return cached;
+    }
+    void HandleRendererFailure(CoreWebView2ProcessFailedKind kind){
+        if(IsDisposed||kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive))return;
+        desk.CancelRendererModal(this);
+        if(kind==CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)return;
+        // Never reload a live document after a crash: unsaved edits may still be
+        // unknown. Only a control where no document opened can be recreated.
+        rendererExited=true;
+        CancelReceiveOnRendererExit();
+        if(current==null&&!Changed&&!writing&&saving==0){
+            startupFailed=true;
+            // Defer WebView disposal until its ProcessFailed callback returns.
+            if(desk.IsHandleCreated&&!desk.IsDisposed)desk.BeginInvoke(new Action(()=>desk.DiscardFailedSpare(this)));
+        }
+    }
     async Task StartViewer(){
-        var assets=sharedAssets??=Task.Run(Assets);
+        var assets=RetrySharedInitialization(ref sharedAssets,()=>Task.Run(Assets));
         // The mapped virtual host is local. Skip the .local DNS delay on each navigation.
-        var env=await (sharedEnv??=CoreWebView2Environment.CreateAsync(null,Path.Combine(root,Profile),new(){Language=FederLocale.Tag,AdditionalBrowserArguments="--host-resolver-rules=\"MAP feder.local ~NOTFOUND\""}));
+        var env=await RetrySharedInitialization(ref sharedEnv,()=>CoreWebView2Environment.CreateAsync(null,Path.Combine(root,Profile),new(){Language=FederLocale.Tag,AdditionalBrowserArguments="--host-resolver-rules=\"MAP feder.local ~NOTFOUND\""}));
         if(IsDisposed)return;
         await view.EnsureCoreWebView2Async(env);if(IsDisposed)return;
         var c=view.CoreWebView2;
@@ -156,6 +211,7 @@ internal sealed partial class FederWindow : UserControl {
             navigated=true;
         };
         c.NewWindowRequested+=(_,e)=>{e.Handled=true;if(e.IsUserInitiated)External(e.Uri);};
+        c.ProcessFailed+=(_,e)=>HandleRendererFailure(e.ProcessFailedKind);
         c.DownloadStarting+=Save;
         c.WebMessageReceived+=(_,e)=>{
             Receive(e);

@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.10'
+const FEDER_VERSION='5.10.11'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -214,9 +214,11 @@ let tool='pen',erase=false,rubId=null,dirty=false,rev=0,busy=false,autosave=loca
 const ink=()=>app.pdfViewer?.annotationEditorMode===15,marker=()=>app.pdfViewer?.annotationEditorMode===9
 let lastSaved=0,autoDue=0,composingText=false
 function autoSaveBlocked(){
- return !!(active||cutting||objectDrag||batchBusy||multiDrag||textMove||textWidthDrag||textGesture||
+ return !!(restorePending||active||cutting||objectDrag||batchBusy||multiDrag||textMove||textWidthDrag||textGesture||
    straight||moveGuide||ctrlPress||marquee||draft||eraserSession||rubId!==null||busy||composingText||document.querySelector('dialog[open]')||
-   focusEditor?.isInEditMode()&&focusEditor.isEmpty())
+   focusEditor?.isInEditMode()&&focusEditor.isEmpty()&&(
+    !!focusEditor.annotationElementId||app.pdfDocument?.annotationStorage.has(focusEditor.id)||
+    app.pdfThumbnailViewer?.hasStructuralChanges()))
 }
 let lastStatus=null
 const statusDateFormat=new Intl.DateTimeFormat('de-CH',{dateStyle:'short',timeStyle:'medium'}),statusTimeFormat=new Intl.DateTimeFormat(federLocale,{hour:'2-digit',minute:'2-digit'})
@@ -283,6 +285,8 @@ app.eventBus.on('documenterror',e=>{loading(false);tell(e.message);document.body
 app.eventBus.on('pagesinit',()=>{document.body.classList.remove('start');state()})
 const original=async(live=false)=>{
  if(!live)finishEdit()
+ const unmeasured=ui()?.federUnmeasuredTextPages?.()||[]
+ if(unmeasured.length)throw Error('Textfeldabmessungen noch nicht bereit. Bitte Seite '+unmeasured.join(', ')+' öffnen und erneut speichern. Änderungen bleiben offen.')
  const doc=app.pdfDocument
  if(app.pdfThumbnailViewer?.hasStructuralChanges()){
   const {pageInfos,copyLevels}=app.pdfThumbnailViewer.getStructuralChanges()
@@ -292,7 +296,7 @@ const original=async(live=false)=>{
  }
  return doc.annotationStorage.size?doc.saveDocument():doc.getData()
 }
-let structureSaveLock=null
+let structureSaveLock=null,restorePending=null
 function releaseStructureSave(){if(structureSaveLock!==null){document.body.inert=structureSaveLock;structureSaveLock=null}}
 function fail(message){releaseStructureSave();trace('Dateiaktion fehlgeschlagen');manualSave=false;job=null;busy=false;closing=false;again=false;queuedCopy=false;status('Fehler');tell(message);clearTimeout(delay)}
 // Save Copy has its own queued intent. Never turn a copy request into an original write.
@@ -303,9 +307,9 @@ function drainSaveRequests(){
  schedule()
 }
 async function save(close=false,copy=false,live=false){
- if(!app.pdfDocument)return
+ if(!app.pdfDocument||restorePending)return
  if(live&&autoSaveBlocked()){schedule();return}
- if(batchBusy||multiDrag||textMove||objectDrag){tell("Bitte die Bearbeitung zuerst abschließen.");return}
+ if(batchBusy||multiDrag||textMove||textWidthDrag||objectDrag){tell("Bitte die Bearbeitung zuerst abschließen.");return}
  if(!copy&&!window.federDirty(!live)&&!busy){closing||=close===true;status('Gespeichert');savedFeedback();drainSaveRequests();return}
  closing||=close===true
  if(cutting){tell('Schneider zuerst abschließen');closing=false;return}
@@ -322,7 +326,7 @@ async function save(close=false,copy=false,live=false){
    app.downloadManager.download(bytes,'',docName,true)
    busy=false;status(dirty?'Geändert':'');drainSaveRequests();return
   }
-  job={at,bytes,offset:0,sourceDoc,rebase};send('begin')
+  job={at,bytes,offset:0,sourceDoc,rebase,ticket:crypto.randomUUID()};send('save:'+job.ticket+':begin')
  }catch(e){fail(e.message)}
 }
 window.federSave=save
@@ -338,20 +342,22 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   await app.open({url:URL.createObjectURL(blobFile),originalUrl:encodeURIComponent(docName)})
   dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus');break
  case 'next':{
-  if(!job)return
+  if(!job||m.ticket!==job.ticket||job.terminal||job.endSent)return
+  const prefix='save:'+job.ticket+':'
   const b=job.bytes.subarray(job.offset,job.offset+524288)
   job.offset+=b.length
-  if(!b.length)send('end')
-  else if(b.toBase64)send('data:'+b.toBase64())
+  if(!b.length){job.endSent=true;send(prefix+'end')}
+  else if(b.toBase64)send(prefix+'data:'+b.toBase64())
   else{
    let raw=''
    for(let i=0;i<b.length;i+=16384)raw+=String.fromCharCode(...b.subarray(i,i+16384))
-   send('data:'+btoa(raw))
+   send(prefix+'data:'+btoa(raw))
   }
   break
  }
  case 'saved':{
-  const completed=job;if(!completed){releaseStructureSave();break}
+  const completed=job;if(!completed||m.ticket!==completed.ticket||completed.terminal||!completed.endSent)break
+  completed.terminal=true
   lastSaved=Date.parse(m.saved)||Date.now();autoDue=0;trace('Original gespeichert')
   if(completed.at===rev&&completed.sourceDoc===app.pdfDocument){
    if(completed.rebase){
@@ -371,16 +377,34 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   drainSaveRequests()
   break
  }
- case 'error':loading(false);document.body.inert=false;fail(m.message);break
- case 'restore-approved':if(busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');break}document.body.inert=true;send('restore:'+m.id);break
- case 'restore-error':document.body.inert=false;tell(m.message);break
+ case 'save-error':if(job&&m.ticket===job.ticket&&!job.terminal){job.terminal=true;loading(false);fail(m.message)}break
+ case 'load-error':if(!job){loading(false);tell(m.message)}break
+ case 'restore-approved':{
+  if(restorePending||busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');break}
+  if(typeof m.ticket!=='string'||typeof m.id!=='string')break
+  const pending=restorePending={ticket:m.ticket,inert:document.body.inert}
+  document.body.inert=true
+  try{send('restore:'+pending.ticket+':'+m.id)}catch(e){restorePending=null;document.body.inert=pending.inert;throw e}
+  break
+ }
+ case 'restore-error':{
+  if(!restorePending||m.ticket!==restorePending.ticket)break
+  const pending=restorePending;restorePending=null;document.body.inert=pending.inert;tell(m.message)
+  break
+ }
  case 'history':historyPanel(m.list);break
  case 'notice':tell(m.text);break
- case 'deactivate':active=0;cancelSelectionDrag();textMove=null;resetToolSwitch();clearPageGestures();insertJob++;ctrlTap=ctrlPress=null;if(!cutting&&app.pdfDocument)mouseMode();break
+ case 'deactivate':active=0;cancelSelectionDrag();settleTextDrags();resetToolSwitch();clearPageGestures();insertJob++;ctrlTap=ctrlPress=null;if(!cutting&&app.pdfDocument)mouseMode();break
  case 'usage':updateUsage(m);break
 
  }
- }catch(e){if(job)send('abort');fail(e.message)}
+ }catch(e){
+  if(job&&['next','saved','save-error'].includes(m.action)&&m.ticket===job.ticket){
+   try{send('save:'+job.ticket+':abort')}catch{}
+   fail(e.message)
+  }else if(m.action==='load'&&!job){loading(false);fail(e.message)}
+  else tell(e.message)
+ }
 })
 function pop(id,html){
  panel.style.top='';panel.innerHTML=html;panel.hidden=false
@@ -402,7 +426,7 @@ function historyPanel(list){
   b.className='historyRow';b.append(date,size)
   b.title='Diese Version wiederherstellen'
   b.onclick=()=>{
-   if(busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');return}
+   if(restorePending||busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');return}
    hide();send('restorePrompt:'+item.id)
   }
   panel.append(b)
@@ -451,6 +475,7 @@ for(const id of ['pen','mark'])$(id).onclick=()=>{
 $('palette').onclick=()=>panel.hidden?select(tool,true):hide()
 $('rub').onclick=()=>{const next=!erase;select('pen',false);erase=next;state()}
 new MutationObserver(state).observe($('editorInkButton'),{attributes:true,attributeFilter:['disabled']})
+app.eventBus.on('federannotationeditormodeerror',()=>tell(tr('Werkzeug nicht verfügbar. Erneut versuchen.')))
 app.eventBus.on('annotationeditormodechanged',()=>{
  if(!ink())erase=false
  if((ink()||marker())&&!ui()?.firstSelectedEditor&&!waiting&&!picked){tool=ink()?'pen':'mark';apply()}
@@ -567,9 +592,22 @@ window.addEventListener('dblclick',e=>{if((e.ctrlKey||e.metaKey)&&viewer.contain
 function installToolSwitch(){
  let automatic=false,writing=null,pending=[],frame=0,deadline=0,back=false
  const modified=e=>e.ctrlKey||e.metaKey
+ function releaseQueuedCapture(id){
+  try{if(viewer.hasPointerCapture(id))viewer.releasePointerCapture(id)}catch{}
+ }
  function cancel(){
-  automatic=back=false;writing=null;pending=[]
+  const queued=pending;automatic=back=false;writing=null;pending=[]
   cancelAnimationFrame(frame);frame=0
+  for(const stroke of queued)releaseQueuedCapture(stroke.id)
+ }
+ // A partly buffered stroke has not yet reached PDF.js. Cancel only that
+ // unconsumed gesture on focus/capture loss; a finished buffered stroke remains valid.
+ function interruptQueued(id=null){
+  const discarded=pending.filter(s=>!s.done&&(id===null||s.id===id))
+  pending=pending.filter(s=>!discarded.includes(s))
+  if(id===null||discarded.some(s=>s.id===writing))writing=null
+  for(const stroke of discarded)releaseQueuedCapture(stroke.id)
+  if(!pending.length&&frame){cancelAnimationFrame(frame);frame=0}
  }
  function plain(){
   return !members.length&&!marquee&&!batchBusy&&!cutting&&!block&&!shapeKind&&!erase&&!guide&&!picked&&!waiting&&!auxiliary&&!objectDrag&&!textGesture
@@ -577,14 +615,20 @@ function installToolSwitch(){
  function flush(){
   frame=0
   while(pending.length){
-   const stroke=pending[0],layer=ui()?.getLayer(stroke.page)?.div
+   const stroke=pending[0]
+   if(stroke.doc!==app.pdfDocument||(!stroke.done&&!viewer.hasPointerCapture(stroke.id))){
+    pending.shift();if(writing===stroke.id)writing=null;releaseQueuedCapture(stroke.id);continue
+   }
+   const layer=ui()?.getLayer(stroke.page)?.div
    if(!layer?.isConnected||ui().getMode()!==15||!ink()||layer.classList.contains('nonEditing')){
     if(performance.now()<deadline)frame=requestAnimationFrame(flush)
     else{cancel();tell('Stift konnte nicht aktiviert werden.')}
     return
    }
    pending.shift()
-   if(!stroke.done&&viewer.hasPointerCapture(stroke.id))layer.setPointerCapture(stroke.id)
+   if(!stroke.done){
+    try{layer.setPointerCapture(stroke.id)}catch{if(writing===stroke.id)writing=null;releaseQueuedCapture(stroke.id);continue}
+   }
    for(const sample of stroke.events)layer.dispatchEvent(sample)
   }
   if(back&&writing===null&&automatic)mouseMode()
@@ -634,7 +678,7 @@ function installToolSwitch(){
   if(!down)return
   writing=e.pointerId
   if(!pending.length&&e.target===ui().getLayer(+page.dataset.pageNumber-1)?.div&&ink())return
-  const stroke={page:+page.dataset.pageNumber-1,id:e.pointerId,events:[],done:false}
+  const stroke={page:+page.dataset.pageNumber-1,id:e.pointerId,doc:app.pdfDocument,events:[],done:false}
   pending.push(stroke);queue(e,stroke)
   viewer.setPointerCapture(e.pointerId)
   deadline=performance.now()+2500
@@ -645,7 +689,11 @@ function installToolSwitch(){
   if(e.target.closest('#mouse,#textTool,#pen,#mark,#rub,#rule,#shapes,#cut,#sign,#rotate'))cancel()
  },true)
  app.eventBus.on('annotationeditormodechanged',e=>{if(e.mode!==15)cancel()})
- window.addEventListener('blur',()=>{writing=null})
+ window.addEventListener('blur',()=>interruptQueued())
+ window.addEventListener('lostpointercapture',e=>{
+  // A normal transfer to the ink layer has already popped the stroke.
+  if(e.target===viewer&&pending.some(s=>s.id===e.pointerId&&!s.done))interruptQueued(e.pointerId)
+ },true)
  return cancel
 }
 const resetToolSwitch=installToolSwitch()
@@ -923,7 +971,14 @@ window.addEventListener('keydown',e=>{
    const c=coordinates(list[0]),r=bounds(list),p=c.el.getBoundingClientRect()
    const dx=arrow[0]<0?Math.max(arrow[0],Math.min(0,p.left-r.left)):Math.min(arrow[0],Math.max(0,p.right-r.right))
    const dy=arrow[1]<0?Math.max(arrow[1],Math.min(0,p.top-r.top)):Math.min(arrow[1],Math.max(0,p.bottom-r.bottom))
-   if(dx||dy){const a=c.toPdf(0,0),b=c.toPdf(dx,dy);void replaceMany(list,null,index,1,b[0]-a[0],b[1]-a[1])}
+   if(dx||dy){
+    const plans=list.map(ed=>ed.federNudgePlan?.(dx,dy))
+    if(plans.some(p=>!p)){tell(tr('Diese Auswahl kann nicht verschoben werden. Textgebundene Markierungen bleiben am Text.'));return}
+    const apply=()=>{for(const plan of plans)plan.apply();postponeBox()}
+    const undo=()=>{for(const plan of plans)plan.undo();postponeBox()}
+    try{ui().addCommands({cmd:apply,undo,mustExec:true});markMany(list)}
+    catch(err){undo();tell(err.message)}
+   }
    return
   }
  }
@@ -1411,7 +1466,7 @@ function spot(){
  if(!l)return null
  return {page:l.pageNumber,left:l.left,top:l.top,rotation:v.pagesRotation,single:v.scrollMode===3,zoom:v.currentScaleValue}
 }
-window.federBusy=()=>busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove
+window.federBusy=()=>!!restorePending||busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove||!!textWidthDrag
 window.federTabState=()=>({dirty:window.federDirty(),spot:spot()})
 app.eventBus.on('updateviewarea',()=>{
  clearTimeout(locationTimer)
@@ -2479,12 +2534,53 @@ function addTextFrame(ed){
  ed.div.append(width)
 }
 let textWidthDrag=null
+function releaseTextCapture(g){
+ try{if(g.grip?.hasPointerCapture(g.id))g.grip.releasePointerCapture(g.id)}catch{}
+}
+// All interruption paths run the same idempotent settlement. Explicit pointercancel
+// rolls back; lost capture or window/tab switch preserves the last valid preview.
+function finishTextWidth(cancel=false,refocus=false){
+ const d=textWidthDrag;textWidthDrag=null
+ if(!d)return
+ releaseTextCapture(d)
+ const {ed}=d
+ if(d.doc!==app.pdfDocument||ed.deleted||!ed.div)return
+ const next=ed.federWidth??0
+ if(cancel||!Number.isFinite(next)){
+  if(next!==d.old)ed.federSetWidth(d.old)
+  return
+ }
+ if(next!==d.old)ed.addCommands({cmd:()=>ed.federSetWidth(next),undo:()=>ed.federSetWidth(d.old),mustExec:false})
+ if(refocus&&ed.isInEditMode()&&ed.editorDiv?.isConnected&&document.activeElement!==ed.editorDiv)ed.editorDiv.focus({preventScroll:true})
+}
+function finishTextMove(cancel=false,refocus=false){
+ const g=textMove;textMove=null
+ if(!g)return
+ releaseTextCapture(g)
+ const {ed}=g
+ if(g.doc!==app.pdfDocument||ed.deleted||!ed.div)return
+ if(cancel||!Number.isFinite(ed.x)||!Number.isFinite(ed.y)){restoreText(ed,g.old);return}
+ if(ed.x!==g.old[0]||ed.y!==g.old[1]){
+  ed.fixAndSetPosition();ed.translationDone()
+  const next=[ed.x,ed.y]
+  if(next[0]!==g.old[0]||next[1]!==g.old[1])ed.addCommands({cmd:()=>restoreText(ed,next),undo:()=>restoreText(ed,g.old),mustExec:false})
+ }
+ if(refocus&&ed.isInEditMode()&&ed.editorDiv?.isConnected&&document.activeElement!==ed.editorDiv)ed.editorDiv.focus({preventScroll:true})
+}
+function settleTextDrags(){finishTextWidth();finishTextMove()}
+window.addEventListener('blur',settleTextDrags)
+window.addEventListener('lostpointercapture',e=>{
+ if(textWidthDrag?.id===e.pointerId&&(textWidthDrag.grip===e.target||!textWidthDrag.grip.isConnected||!textWidthDrag.grip.hasPointerCapture(e.pointerId)))finishTextWidth()
+ if(textMove?.id===e.pointerId&&(textMove.grip===e.target||!textMove.grip.isConnected||!textMove.grip.hasPointerCapture(e.pointerId)))finishTextMove()
+},true)
 window.addEventListener('pointerdown',e=>{
  const grip=e.target.closest?.('.federTextWidth')
  if(!grip||e.button!==0)return
  const ed=grip.closest('.freeTextEditor')?.federEditor
  if(!ed||!ed.isInEditMode()&&!ed.isSelected)return
- const layer=ed.div.closest('.annotationEditorLayer'),r=ed.div.getBoundingClientRect(),p=layer.getBoundingClientRect()
+ settleTextDrags()
+ const layer=ed.div.closest('.annotationEditorLayer');if(!layer)return
+ const r=ed.div.getBoundingClientRect(),p=layer.getBoundingClientRect()
  const scale=ed.parentScale||1
  const deg=((ed.rotation-ed.parentRotation)%360+360)%360
  const vertical=deg===90||deg===270
@@ -2492,31 +2588,28 @@ window.addEventListener('pointerdown',e=>{
  const usable=vertical?(direction>0?p.bottom-r.top:r.bottom-p.top):(direction>0?p.right-r.left:r.right-p.left)
  const initial=(vertical?ed.editorDiv.offsetWidth:r.width)/scale
  stop(e)
- textWidthDrag={ed,id:e.pointerId,x:e.clientX,y:e.clientY,old:ed.federWidth||0,initial,scale,vertical,direction,max:Math.max(24,usable/scale-4)}
+ textWidthDrag={ed,grip,doc:app.pdfDocument,id:e.pointerId,x:e.clientX,y:e.clientY,old:ed.federWidth||0,initial,scale,vertical,direction,max:Math.max(24,usable/scale-4)}
  if(e.isTrusted)grip.setPointerCapture(e.pointerId)
 },true)
 for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
  const d=textWidthDrag
  if(!d||d.id!==e.pointerId)return
- const hover=textHover(e)
+ const hover=textHover(e)||e.type==='pointermove'&&e.pointerType==='pen'&&!(e.buttons&1)
  if(!hover)stop(e)
  const {ed}=d
  const distance=(d.vertical?e.clientY-d.y:e.clientX-d.x)*d.direction
- if(type==='pointercancel'){ed.federSetWidth(d.old);textWidthDrag=null;return}
+ if(d.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextWidth();return}
+ if(type==='pointercancel'){finishTextWidth(true);return}
  if(!hover&&(Math.abs(distance)>=2||ed.federWidth!==d.old))ed.federSetWidth(Math.round(clamp(d.initial+distance/d.scale,24,d.max)*10)/10)
  if(type==='pointermove'&&!hover)return
- textWidthDrag=null
- if(hover&&ed.federWidth===d.old)return
- const next=ed.federWidth||0
- if(next!==d.old)ed.addCommands({cmd:()=>ed.federSetWidth(next),undo:()=>ed.federSetWidth(d.old),mustExec:false})
- if(!hover&&ed.isInEditMode()&&document.activeElement!==ed.editorDiv)ed.editorDiv.focus({preventScroll:true})
+ finishTextWidth(false,!hover)
 },true)
 window.addEventListener('pointerdown',e=>{
  const grip=e.target.closest?.('.federTextEdge')
  if(!grip||e.button!==0)return
  const ed=grip.closest('.freeTextEditor')?.federEditor
  if(!ed?.isInEditMode())return
- stop(e);textMove={ed,x:e.clientX,y:e.clientY,id:e.pointerId,old:[ed.x,ed.y]}
+ settleTextDrags();stop(e);textMove={ed,grip,doc:app.pdfDocument,x:e.clientX,y:e.clientY,id:e.pointerId,old:[ed.x,ed.y]}
  if(e.isTrusted)grip.setPointerCapture(e.pointerId)
 },true)
 function restoreText(ed,point){
@@ -2525,20 +2618,16 @@ function restoreText(ed,point){
 for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
  const g=textMove
  if(!g||g.id!==e.pointerId)return
- const hover=textHover(e)
+ const hover=textHover(e)||e.type==='pointermove'&&e.pointerType==='pen'&&!(e.buttons&1)
  if(!hover)stop(e)
  const {ed}=g
- if(type!=='pointercancel'&&!hover){
+ if(g.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextMove();return}
+ if(type==='pointercancel'){finishTextMove(true);return}
+ if(!hover){
   ed.drag(...ed.screenToPageTranslation(e.clientX-g.x,e.clientY-g.y));g.x=e.clientX;g.y=e.clientY
  }
  if(type==='pointermove'&&!hover)return
- textMove=null
- if(type==='pointercancel'){restoreText(ed,g.old);return}
- if(hover&&ed.x===g.old[0]&&ed.y===g.old[1])return
- const next=[ed.x,ed.y]
- ed.fixAndSetPosition();ed.translationDone()
- if(next[0]!==g.old[0]||next[1]!==g.old[1])ed.addCommands({cmd:()=>restoreText(ed,next),undo:()=>restoreText(ed,g.old),mustExec:false})
- if(!hover&&document.activeElement!==ed.editorDiv)ed.editorDiv.focus({preventScroll:true})
+ finishTextMove(false,!hover)
 },true)
 async function rulerStroke(s,x,y){
  const el=s.layer.closest('.page')

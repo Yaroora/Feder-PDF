@@ -15,7 +15,7 @@ internal sealed class FederUpdateDialog : Form {
         transfer=progress;busy=progress;showSkip=skipOption&&!progress;
         bool dark=owner.BackColor.GetBrightness()<0.52f;
         palette=new FederDialogPalette(dark);BackColor=palette.Surface;
-        ForeColor=palette.Text;Text=FederLocale.T("Feder PDF - Update");
+        ForeColor=palette.Text;Text=FederLocale.T("Feder PDF \u2013 Update");
         FormBorderStyle=FormBorderStyle.None; StartPosition=FormStartPosition.CenterParent;
         ShowInTaskbar=false; AutoScaleMode=AutoScaleMode.None;
         Font=new Font("Segoe UI",10f); DoubleBuffered=true; KeyPreview=true;

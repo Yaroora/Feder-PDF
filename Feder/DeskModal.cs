@@ -7,9 +7,18 @@ partial class Desk {
         internal FederWindow Tab=null!;
         internal HashSet<string> Allowed=new();
         internal TaskCompletionSource<ModalResult> Completion=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<bool> RendererFailure=new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     ModalRequest? modal;
     internal bool ModalOpen=>modal!=null;
+    internal void CancelRendererModal(FederWindow source){
+        var m=modal;if(m==null||m.Tab!=source)return;
+        // Unblock immediately even if the renderer cannot complete either JS call.
+        modal=null;if(!IsDisposed)strip.Enabled=true;
+        m.RendererFailure.TrySetResult(true);
+        m.Completion.TrySetResult(new(DialogResult.Cancel,""));
+    }
+    static async Task ObserveModalTask(Task task){try{await task;}catch{}}
     internal void ReceiveModal(FederWindow source,string json){
         var m=modal;if(m==null||source!=m.Tab||json.Length>24000)return;
         try{
@@ -35,14 +44,21 @@ partial class Desk {
         modal=request;strip.Enabled=false;
         try{
             var model=new{id=request.Id,title,description,buttons=actions,cancelValue=DialogResult.Cancel.ToString(),initialValue=actions[0].value,closeLabel=FederLocale.T("Schliessen")};
-            string opened=await t.Run("window.federModal?.open("+JsonSerializer.Serialize(model)+")===true");
+            var opening=t.Run("window.federModal?.open("+JsonSerializer.Serialize(model)+")===true");
+            if(await Task.WhenAny(opening,request.RendererFailure.Task)!=opening){_=ObserveModalTask(opening);return DialogResult.Cancel;}
+            string opened=await opening;
+            if(request.RendererFailure.Task.IsCompleted)return DialogResult.Cancel;
             if(opened!="true")return FederPrompt.Choose(this,title,description,action,result,secondary,secondaryResult,third,thirdResult);
             var reply=await request.Completion.Task.WaitAsync(stop.Token);
             return reply.Choice;
         }catch(OperationCanceledException){return DialogResult.Cancel;}
         catch{return DialogResult.Cancel;}
         finally{
-            if(!t.IsDisposed)try{await t.Run("window.federModal?.close("+JsonSerializer.Serialize(request.Id)+")");}catch{}
+            if(!t.IsDisposed&&!t.RendererExited)try{
+                var closing=t.Run("window.federModal?.close("+JsonSerializer.Serialize(request.Id)+")");
+                if(await Task.WhenAny(closing,request.RendererFailure.Task)==closing)await closing;
+                else _=ObserveModalTask(closing); // A temporarily stalled viewer may recover and dismiss the old id.
+            }catch{}
             if(modal==request){modal=null;if(!IsDisposed)strip.Enabled=true;}
         }
     }
@@ -51,6 +67,6 @@ partial class Desk {
     }
 }
 partial class FederWindow {
-    internal bool DialogReady=>ready&&!IsDisposed&&view.CoreWebView2!=null;
-    internal void PostUpdateUi(object model){if(DialogReady)Reply(new{action="federUpdateUI",model});}
+    internal bool DialogReady=>ready&&!IsDisposed&&!rendererExited&&view.CoreWebView2!=null;
+    internal void PostUpdateUi(object model,bool authoritative=false){if(DialogReady)Reply(new{action="federUpdateUI",model,authoritative});}
 }

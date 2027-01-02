@@ -145,12 +145,17 @@ function render() {
   indicator.hidden = !displayIndicator;
   shell.hidden = !open && !displayIndicator;
 }
-function apply(next) {
+function apply(next, authoritative = false) {
   if (!next || typeof next !== 'object' || !phases.has(next.kind)) return;
   const same = model && model.id === next.id && model.kind === next.kind;
   // Broadcast refreshes from other tabs do not overwrite an unsent local choice.
   if (!same) {
     localSkip = !!next.skip;
+    pending = '';
+    visibilityOverride = null;
+  } else if (authoritative) {
+    // Native tab activation/rejected action carries the settled host state.
+    // Clear stale optimistic intent, but keep an unsent checkbox choice.
     pending = '';
     visibilityOverride = null;
   }
@@ -212,7 +217,7 @@ window.addEventListener('keydown', event => {
 }, true);
 skip.addEventListener('change', () => { localSkip = skip.checked; });
 globalThis.chrome?.webview?.addEventListener('message', event => {
-  if (event.data?.action === 'federUpdateUI') apply(event.data.model);
+  if (event.data?.action === 'federUpdateUI') apply(event.data.model,event.data.authoritative === true);
 });
 // Allows isolated native viewer tests to verify exactly the production component.
 window.federUpdateUi = Object.freeze({apply});

@@ -39,6 +39,18 @@ partial class Desk {
         Check(await Wait(()=>Task.FromResult(token.IsCancellationRequested)),"cancel button cancels explicitly");
         updateCancel=null;UpdateIdle();
         Check(await Wait(()=>Js(tab,"document.getElementById('federUpdateCentre').hidden")),"idle removes update card and indicator");
+        // Keep the offer active in the second tab. The hidden viewer's stale
+        // actions must not affect it, but the old view must recover on return.
+        SetUpdateUi(new(NewUpdateId(),"offer",true,"Update available",primary:"Download",secondary:"Later",skipLabel:"Skip"));
+        Check(await Wait(()=>Js(tab,"!document.getElementById('federUpdatePanel').hidden&&document.getElementById('federUpdatePanel').dataset.kind==='offer'")),"test offer rendered before tab switch");
+        SelectTab(second);await Ready(second,false);
+        bool dismissed=await Js(tab,"(()=>{document.getElementById('federUpdateSkip').checked=true;document.getElementById('federUpdateSkip').dispatchEvent(new Event('change'));document.getElementById('federUpdateClose').click();return document.getElementById('federUpdatePanel').hidden})()");
+        Check(dismissed&&await Wait(()=>Js(tab,"!document.getElementById('federUpdatePanel').hidden&&document.getElementById('federUpdateSkip').checked"))&&updateUi.kind=="offer"&&updateUi.open,"inactive offer dismiss rejected and renderer authoritative state restored");
+        bool accepted=await Js(tab,"(()=>{document.getElementById('federUpdatePrimary').click();return document.getElementById('federUpdatePrimary').disabled})()");
+        Check(accepted&&await Wait(()=>Js(tab,"!document.getElementById('federUpdatePrimary').disabled"))&&updateUi.kind=="offer"&&updateUi.open,"inactive accept rejected and optimistic button unlocked");
+        SelectTab(tab);await Ready(tab);
+        Check(await Wait(()=>Js(tab,"!document.getElementById('federUpdatePanel').hidden&&!document.getElementById('federUpdatePrimary').disabled")),"returning to tab shows authoritative offer");
+        UpdateIdle();
         var ask=PromptAsync("Sprache ändern","Die Sprache wird nach dem Neustart angewendet.","Jetzt neu starten",DialogResult.Yes,"Später");
         Check(await Wait(()=>Js(tab,"Boolean(document.querySelector('#federModal[open]'))")),"common prompt lives in existing viewer");
         Check(!strip.Enabled&&await Js(tab,"document.activeElement.textContent==='Später'"),"safe default and native tab lock");

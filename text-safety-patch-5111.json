@@ -1,0 +1,30 @@
+[
+  {
+    "old": "  #fontSize;",
+    "file": "build/pdf.mjs",
+    "new": "  #fontSize;\n  #federDimensionsPending = false;"
+  },
+  {
+    "old": "    federDefaults(type,value){for(const editor of this.#editorTypes)editor.updateDefaultParams(type,value);}",
+    "file": "build/pdf.mjs",
+    "new": "    federDefaults(type,value){for(const editor of this.#editorTypes)editor.updateDefaultParams(type,value);}\n    // Only deferred FreeText measurements are retried. A save must never\n    // silently use stale geometry when the original PDF page is unloaded.\n    federUnmeasuredTextPages(){\n      const pages=new Set();\n      for(const editor of this.#allEditors.values()){\n        if(editor.deleted||!editor.federResolveTextMeasurement)continue;\n        if(editor.isEmpty()&&!editor.annotationElementId&&!this.#annotationStorage?.has(editor.id))continue;\n        if(editor.federResolveTextMeasurement()===false)pages.add(editor.pageIndex+1);\n      }\n      return [...pages].sort((a,b)=>a-b);\n    }"
+  },
+  {
+    "old": "  rebuild() {\n    if (!this.parent) {\n      return;\n    }\n    super.rebuild();\n    if (this.div === null) {\n      return;\n    }\n    if (!this.isAttachedToDOM) {\n      this.parent.add(this);\n    }\n  }\n  enableEditMode() {",
+    "file": "build/pdf.mjs",
+    "new": "  rebuild() {\n    if (!this.parent) {\n      return;\n    }\n    super.rebuild();\n    if (this.div === null) {\n      return;\n    }\n    if (!this.isAttachedToDOM) {\n      this.parent.add(this);\n    }\n    if(this.#federDimensionsPending)this.#setEditorDimensions();\n  }\n  enableEditMode() {",
+    "scope": "FreeTextEditor"
+  },
+  {
+    "old": "  #setEditorDimensions() {\n    const [parentWidth, parentHeight] = this.parentDimensions;\n    let rect;\n    const div = this.div, layer = this.currentLayer?.div;\n    if (!div || (!div.isConnected && !layer)) return;\n    const attached = div.isConnected;",
+    "file": "build/pdf.mjs",
+    "new": "  federResolveTextMeasurement(){\n    if(this.#federDimensionsPending)this.#setEditorDimensions();\n    return !this.#federDimensionsPending;\n  }\n  #setEditorDimensions() {\n    this.#federDimensionsPending=true;\n    const [parentWidth, parentHeight] = this.parentDimensions;\n    let rect;\n    const div=this.div;\n    // currentLayer is the visible page, not necessarily this editor's page.\n    const own=this.parent?.pageIndex===this.pageIndex&&this.parent.div?.isConnected?this.parent:this._uiManager.getLayer(this.pageIndex);\n    const layer=own?.div;\n    if(!div||!layer?.isConnected||div.isConnected&&!layer.contains(div))return;\n    const attached = div.isConnected;",
+    "scope": "FreeTextEditor"
+  },
+  {
+    "old": "    if (!(rect.width > 0 && rect.height > 0 && parentWidth > 0 && parentHeight > 0)) return;\n    if (this.rotation % 180 === this.parentRotation % 180) {\n      this.width = rect.width / parentWidth;\n      this.height = rect.height / parentHeight;\n    } else {\n      this.width = rect.height / parentWidth;\n      this.height = rect.width / parentHeight;\n    }\n    this.fixAndSetPosition();\n  }\n  commit() {",
+    "file": "build/pdf.mjs",
+    "new": "    if (!(rect.width > 0 && rect.height > 0 && parentWidth > 0 && parentHeight > 0)) return;\n    if (this.rotation % 180 === this.parentRotation % 180) {\n      this.width = rect.width / parentWidth;\n      this.height = rect.height / parentHeight;\n    } else {\n      this.width = rect.height / parentWidth;\n      this.height = rect.width / parentHeight;\n    }\n    this.fixAndSetPosition();\n    this.#federDimensionsPending=false;\n  }\n  commit() {",
+    "scope": "FreeTextEditor"
+  }
+]

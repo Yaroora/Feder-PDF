@@ -102,9 +102,9 @@ partial class Desk {
         if(IsDisposed||exiting)return;
         foreach(var t in tabs.ToArray())PublishUpdateUi(t);
     }
-    internal void PublishUpdateUi(FederWindow t){
+    internal void PublishUpdateUi(FederWindow t,bool authoritative=false){
         if(IsDisposed||exiting||!tabs.Contains(t)||!t.Started)return;
-        try{t.PostUpdateUi(updateUi);}catch(ObjectDisposedException){}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+        try{t.PostUpdateUi(updateUi,authoritative);}catch(ObjectDisposedException){}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
     }
     void UpdateIdle(){
         updateBusy=false;updateOffer=null;updateInstaller=null;
@@ -120,7 +120,7 @@ partial class Desk {
             cancel:U("Abbrechen"),hideLabel:U("Ausblenden"),indicator:U("Suche nach Updates")));
     }
     void UpdateReady(bool open){
-        SetUpdateUi(new(updateUi.id,"ready",open,U("Update bereit"),U("Feder speichert deine offenen PDFs vor dem Neustart."),
+        SetUpdateUi(new(updateUi.id,"ready",open,U("Update bereit"),U("Feder speichert die offenen PDFs vor dem Neustart."),
             UpdateVersion(),primary:U("Jetzt neu starten"),secondary:U("Später"),hideLabel:U("Ausblenden"),indicator:U("Update bereit")));
         updateBusy=true; // Keep the verified installer until the user restarts.
     }
@@ -182,17 +182,18 @@ partial class Desk {
         }finally{if(ReferenceEquals(updateCancel,cancelled))updateCancel=null;done.TrySetResult(true);if(ReferenceEquals(updateOperationDone,done))updateOperationDone=null;manualUpdateCheck=false;}
     }
     internal void ReceiveUpdateUi(FederWindow source,string json){
-        if(IsDisposed||exiting||source!=active||!tabs.Contains(source)||json.Length>512)return;
+        if(IsDisposed||exiting||!tabs.Contains(source)||json.Length>512)return;
+        if(source!=active){PublishUpdateUi(source,true);return;}
         try{
             using var d=JsonDocument.Parse(json);
             var root=d.RootElement;
             if(root.ValueKind!=JsonValueKind.Object||!root.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||id.GetString()!=updateUi.id||
-                !root.TryGetProperty("action",out var a)||a.ValueKind!=JsonValueKind.String)return;
+                !root.TryGetProperty("action",out var a)||a.ValueKind!=JsonValueKind.String){PublishUpdateUi(source,true);return;}
             string? action=a.GetString();
             bool skipped=root.TryGetProperty("skip",out var s)&&s.ValueKind==JsonValueKind.True;
             string kind=updateUi.kind;
             if(action=="show"&&kind!="idle"){SetUpdateUi(updateUi with{open=true});return;}
-            if(!updateUi.open)return; // Only the displayed panel may invoke its action.
+            if(!updateUi.open){PublishUpdateUi(source,true);return;} // Only the displayed panel may invoke its action.
             switch(action){
                 case "later" when kind=="offer":
                 case "hide" when kind=="offer":
@@ -211,15 +212,16 @@ partial class Desk {
                         restartRequested=false;
                         SetUpdateUi(updateUi with{cancel="",description=U("Abbruch läuft")});
                         updateCancel.Cancel();
-                    }
+                    }else PublishUpdateUi(source,true);
                     break;
                 case "restart" when kind=="ready"&&updateInstaller!=null&&updateOffer!=null&&!checking:
                     _=RestartUpdate();break;
                 case "dismiss" when kind is "error" or "notice":
                 case "hide" when kind is "error" or "notice":
                     UpdateIdle();break;
+                default:PublishUpdateUi(source,true);break;
             }
-        }catch(JsonException){}
+        }catch(JsonException){PublishUpdateUi(source,true);}
     }
     async Task DownloadUpdate(FederUpdates.Offer offer){
         updateBusy=true;
@@ -272,7 +274,7 @@ partial class Desk {
             if(!await FederUpdates.Verify(location,offer,cancelled.Token))throw new IOException(U("Die Prüfsumme stimmt nicht."));
             cancelled.Token.ThrowIfCancellationRequested();
             if(IsDisposed||exiting)return;
-            if(!restartRequested||checking){UpdateReady(updateUi.open);return;}
+            if(!restartRequested||checking||ModalOpen){UpdateReady(updateUi.open);return;}
             pendingUpdate=location;
             // Explicit user acceptance only. FormClosing saves all PDFs and the
             // session before LaunchPendingUpdate; a save failure keeps this file.
@@ -295,10 +297,11 @@ partial class Desk {
         try{cancellation?.Cancel();}catch(ObjectDisposedException){}
         if(done!=null)try{await done.WaitAsync(TimeSpan.FromSeconds(5));}catch(TimeoutException){}
     }
-    // Called by Desk.FormClosing finally when saving failed and the window
-    // remains open, BEFORE pendingUpdate is cleared.
+    // Every aborted installation close consumes its one-shot restart intent.
+    // Retain the verified file for an explicit retry, not a later ordinary close.
     internal void UpdateCloseFailed(){
-        if(pendingUpdate!=null&&updateOffer!=null&&updateInstaller==pendingUpdate)UpdateReady(true);
+        var installer=pendingUpdate;pendingUpdate=null;
+        if(installer!=null&&updateOffer!=null&&string.Equals(updateInstaller,installer,StringComparison.OrdinalIgnoreCase))UpdateReady(true);
     }
     void LaunchPendingUpdate(){
         if(pendingUpdate==null)return;

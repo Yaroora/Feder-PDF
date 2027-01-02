@@ -9,6 +9,8 @@ internal sealed class TabGroup{
 }
 internal sealed class Strip:Control{
  [DllImport("user32.dll")]static extern bool ReleaseCapture();
+ [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr window,out uint processId);
  [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr window,int message,IntPtr w,IntPtr l);
  internal static readonly Color[] Palette=Array.ConvertAll(new[]{"#15191e","#677383","#b7c2ca","#ffffff","#dd293e","#fa7919","#ffdf32","#915026","#34bd53","#087243","#13c9c4","#188be6","#2549ce","#7834ce","#ce38bc","#ff88ac"},ColorTranslator.FromHtml);
  readonly System.Windows.Forms.Timer animation=new(){Interval=15};
@@ -310,7 +312,13 @@ internal sealed class Strip:Control{
   ActionButton(g.Collapsed?FederLocale.T("Gruppe aufklappen"):FederLocale.T("Gruppe zuklappen"),151,()=>Toggle(g));
   ActionButton(FederLocale.T("Gruppe auflösen"),180,()=>desk.Split(g));
   pop.KeyDown+=(_,e)=>{if(e.KeyCode is Keys.Enter or Keys.Escape){e.SuppressKeyPress=true;pop.Close();}};
-  pop.Deactivate+=(_,_)=>{if(!pop.IsDisposed&&pop.Visible)pop.BeginInvoke(new Action(()=>{if(!pop.IsDisposed)pop.Close();}));};
+  pop.Deactivate+=(_,_)=>{if(!pop.IsDisposed&&pop.Visible)pop.BeginInvoke(new Action(()=>{
+   if(pop.IsDisposed||pop.ContainsFocus)return;
+   // External Alt-Tab is not an in-app dismissal. The existing owner/modeless
+   // window remains alive; never re-activate it or bring it above another app.
+   var foreground=GetForegroundWindow();
+   if(foreground!=IntPtr.Zero&&foreground!=pop.Handle&&GetWindowThreadProcessId(foreground,out uint pid)!=0&&pid==(uint)Environment.ProcessId)pop.Close();
+  }));};
   pop.Show(desk);name.Focus();name.SelectAll();
  }
  protected override void OnDragEnter(DragEventArgs e){if(e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=DragDropEffects.Copy;}

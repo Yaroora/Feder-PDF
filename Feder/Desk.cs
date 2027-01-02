@@ -20,6 +20,10 @@ internal sealed partial class Desk:Form {
         spare=new FederWindow(this,null){Visible=false};
         host.Controls.Add(spare);spare.Wake();
     }
+    internal bool DiscardFailedSpare(FederWindow t){
+        if(spare!=t)return false;
+        spare=null;host.Controls.Remove(t);t.Dispose();return true;
+    }
     internal void PreserveGroup(FederWindow t){
         if(t.Group is TabGroup group&&tabs.Count(v=>v.Group==group)==1)
             Add(null,null,tabs.IndexOf(t)).Group=group;
@@ -161,7 +165,7 @@ internal sealed partial class Desk:Form {
         };
         FormClosing+=async (_,e)=>{
             if(exiting)return;
-            e.Cancel=true;if(ModalOpen){modal?.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));return;}if(checking)return;
+            e.Cancel=true;if(ModalOpen){UpdateCloseFailed();modal?.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));return;}if(checking)return;
             checking=true;Enabled=false;
             await Task.Yield();
             try{
@@ -174,7 +178,7 @@ internal sealed partial class Desk:Form {
                 }
                 if(!Persist()){FederPrompt.Show(this,FederLocale.T("Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet."));return;}
                 await StopUpdateForExit();if(pendingUpdate!=null)LaunchPendingUpdate();else LaunchLanguageRestart();exiting=true;stop.Cancel();Close();
-            }catch(Exception ex){if(pendingUpdate!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);else FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){UpdateCloseFailed();pendingUpdate=null;restartLanguage=false;Enabled=true;}}
+            }catch(Exception ex){if(pendingUpdate!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);else FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){UpdateCloseFailed();restartLanguage=false;Enabled=true;}}
         };
         FormClosed+=(_,_)=>{stop.Cancel();timer.Dispose();};
     }
@@ -191,13 +195,14 @@ internal sealed partial class Desk:Form {
     }
     FederWindow? Find(string file)=>tabs.FirstOrDefault(t=>string.Equals(t.FilePath,file,StringComparison.OrdinalIgnoreCase));
     FederWindow Add(string? file,string? pos=null,int index=-1){
+        if(spare is {StartupFailed:true} failed)DiscardFailedSpare(failed);
         var t=spare??new FederWindow(this,file,pos){Visible=false};
         if(spare!=null){spare=null;t.Attach(file,pos);}
         tabs.Insert(index<0?tabs.Count:index,t);
         if(t.Parent==null)host.Controls.Add(t);return t;
     }
     void Drop(FederWindow t){
-        if(modal?.Tab==t){var old=modal;modal=null;strip.Enabled=true;old.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));}tabs.Remove(t);host.Controls.Remove(t);t.Dispose();
+        CancelRendererModal(t);tabs.Remove(t);host.Controls.Remove(t);t.Dispose();
         if(t==active)active=null;
     }
     internal void RefreshTabs(){
@@ -209,16 +214,24 @@ internal sealed partial class Desk:Form {
         if(ModalOpen&&active!=t)return;
         if(!retainFold&&t.Group!=null)t.Group.Collapsed=false;
         if(!tabs.Contains(t))return;
+        if(spare is {StartupFailed:true}||spare is {RendererExited:true})DiscardFailedSpare(spare);
+        if(!checking&&t.StartupFailed){
+            // The failed control never opened a document. Recreate only this tab
+            // on explicit selection, preserving its path, view, group and order.
+            int index=tabs.IndexOf(t);var file=t.FilePath;var pos=t.Position;var group=t.Group;
+            Drop(t);t=Add(file,pos,index);t.Group=group;
+        }
         if(!checking&&active!=t&&spare!=null&&!t.Started&&t.FilePath!=null){
             var i=tabs.IndexOf(t);var fresh=spare;spare=null;
             fresh.Group=t.Group;tabs[i]=fresh;fresh.Attach(t.FilePath,t.Position);
             host.Controls.Remove(t);t.Dispose();t=fresh;
         }
-        if(active!=t){
+        bool changedTab=active!=t;
+        if(changedTab){
             var old=active;active=t;t.Visible=true;t.BringToFront();
             if(old!=null){old.DeactivateTool();old.Visible=false;}
         }
-        t.Wake();PublishUpdateUi(t);strip.Reveal();RefreshTabs();Schedule();
+        t.Wake();PublishUpdateUi(t,changedTab);strip.Reveal();RefreshTabs();Schedule();
     }
     internal void Open(string path,FederWindow? source=null){
         if(!IsPdf(path)){_=NoticeAsync(FederLocale.T("PDF nicht verfügbar."),path);return;}
@@ -228,7 +241,7 @@ internal sealed partial class Desk:Form {
         int index=blank!=null&&blank.FilePath==null?tabs.IndexOf(blank):-1;
         if(found!=null){SelectTab(found);return;}
         if(index>=0&&blank!=null){
-            if(blank.Started){blank.Attach(path,null);return;}
+            if(blank.Started&&!blank.StartupFailed&&!blank.RendererExited){blank.Attach(path,null);return;}
             var g=blank.Group;Drop(blank);
             var fresh=Add(path,null,index);fresh.Group=g;SelectTab(fresh);return;
         }
@@ -249,7 +262,7 @@ internal sealed partial class Desk:Form {
         if(checking||ModalOpen||!tabs.Contains(t))return;
         checking=true;
         try{
-            if(t.Changed)SelectTab(t,true);
+            if(t.Changed||t.RendererExited)SelectTab(t,true);
             if(!await t.CanClose())return;
             int index=tabs.IndexOf(t);if(index<0)return;
             if(t.FilePath!=null)closed.Push(new Slot(t.FilePath,t.Position,t.Group));

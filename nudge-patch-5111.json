@@ -1,0 +1,27 @@
+[
+  {
+    "new": "  translationDone() {\n    this._onTranslated(this.x, this.y);\n  }\n  federNudgeMark() {\n    this.#initialRect ||= [this.x,this.y,this.width,this.height];\n  }\n  federNudgeLayout(x,y) {\n    this.x=x; this.y=y;\n    if(this.div){\n      const [bx,by]=this.getBaseTranslation();\n      this.div.style.left=`${(100*(x+bx)).toFixed(2)}%`;\n      this.div.style.top=`${(100*(y+by)).toFixed(2)}%`;\n      this.federFitWidth?.();\n      this.moveInDOM();\n    }\n  }\n  federNudgePlan(dx,dy) {\n    if(this.deleted||this.isEmpty()||!this.parent)return null;\n    const [tx,ty]=this.screenToPageTranslation(dx,dy),[w,h]=this.parentDimensions;\n    const before=[this.x,this.y],after=[this.x+tx/w,this.y+ty/h];\n    if(!after.every(Number.isFinite))return null;\n    const apply=pos=>{this.federNudgeMark();this.federNudgeLayout(...pos);};\n    return {apply:()=>apply(after),undo:()=>apply(before)};\n  }\n  drag(tx, ty) {",
+    "old": "  translationDone() {\n    this._onTranslated(this.x, this.y);\n  }\n  drag(tx, ty) {",
+    "file": "build/pdf.mjs"
+  },
+  {
+    "new": "  federNudgePlan(dx,dy) {\n    if(this.deleted||this.isEmpty()||!this.parent||!this._drawOutlines?.federNudgeClone)return null;\n    const [tx,ty]=this.screenToPageTranslation(dx,dy),[w,h]=this.parentDimensions;\n    const x=tx/w,y=ty/h;\n    if(!Number.isFinite(x)||!Number.isFinite(y))return null;\n    const [sx,sy]=[[x,y],[-y,x],[-x,-y],[y,-x]][this._drawRotation/90];\n    const before=this._drawOutlines.federNudgeClone(0,0);\n    const after=this._drawOutlines.federNudgeClone(sx,sy);\n    const apply=snapshot=>{\n      this.federNudgeMark();\n      const model=snapshot.federNudgeClone(0,0);\n      model.updateParentDimensions(this.parentDimensions,this.parent?.scale||this.parentScale);\n      this._drawOutlines=model;\n      const [nx,ny,nw,nh]=this.#convertToParentSpace(model.box);\n      this.width=nw;this.height=nh;\n      this.federNudgeLayout(nx,ny);\n      if(this.div)this.setDims();\n      if(this.parent&&this._drawId!==null){\n        this.parent.drawLayer.updateProperties(this._drawId,{...model.defaultSVGProperties,bbox:this.#rotateBox()});\n        this.rotate();\n        this.#updateVisibility();\n      }\n    };\n    return {apply:()=>apply(after),undo:()=>apply(before)};\n  }\n  federPaths(paths){\n      const [px,py]=this.pageTranslation",
+    "old": "  federPaths(paths){\n      const [px,py]=this.pageTranslation",
+    "file": "build/pdf.mjs"
+  },
+  {
+    "new": "  federNudgeClone(dx,dy) {\n    const m=new this.constructor();\n    m.#bbox=this.#bbox.slice();\n    m.#currentRotation=this.#currentRotation;\n    m.#innerMargin=this.#innerMargin;\n    m.#lines=this.#lines.map(({line,points})=>({line:line.slice(),points:points.slice()}));\n    m.#parentWidth=this.#parentWidth;\n    m.#parentHeight=this.#parentHeight;\n    m.#parentScale=this.#parentScale;\n    m.#rotation=this.#rotation;\n    m.#thickness=this.#thickness;\n    if(dx||dy)m.getPathTranslatedSVGProperties([m.#bbox[0]+dx,m.#bbox[1]+dy],[m.#parentWidth,m.#parentHeight]);\n    return m;\n  }\n  get thickness() {\n    return this.#thickness;\n  }\n  setLastElement(element) {",
+    "old": "  get thickness() {\n    return this.#thickness;\n  }\n  setLastElement(element) {",
+    "file": "build/pdf.mjs"
+  },
+  {
+    "new": "  federNudgeClone(dx,dy) {\n    const [x,y,w,h]=this.#bbox;\n    const unnormalize=a=>a.map((v,i)=>v*(i%2?h:w)+(i%2?y:x));\n    const m=new this.constructor(unnormalize(this.#outline),unnormalize(this.#points),this.#box.slice(),this.#scaleFactor,this.#innerMargin,this.#isLTR);\n    m.#outline=this.#outline.slice();m.#points=this.#points.slice();\n    m.#bbox=this.#bbox.slice();m.#bbox[0]+=dx;m.#bbox[1]+=dy;\n    m.firstPoint=[this.firstPoint[0]+dx,this.firstPoint[1]+dy];\n    m.lastPoint=[this.lastPoint[0]+dx,this.lastPoint[1]+dy];\n    if(this.focusOutline)m.focusOutline=this.focusOutline.federNudgeClone(dx,dy);\n    return m;\n  }\n  get box() {\n    return this.#bbox;\n  }\n  newOutliner(x, y, box, scaleFactor, thickness, isLTR, innerMargin = 0) {",
+    "old": "  get box() {\n    return this.#bbox;\n  }\n  newOutliner(x, y, box, scaleFactor, thickness, isLTR, innerMargin = 0) {",
+    "file": "build/pdf.mjs"
+  },
+  {
+    "new": "    return this.hasEditedComment || (this._drawOutlines.isFree && this._hasBeenMoved) || serialized.color.some((c, i) => c !== color[i]);\n  }\n  renderAnnotationElement(annotation) {",
+    "old": "    return this.hasEditedComment || serialized.color.some((c, i) => c !== color[i]);\n  }\n  renderAnnotationElement(annotation) {",
+    "file": "build/pdf.mjs"
+  }
+]
