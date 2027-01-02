@@ -15,10 +15,20 @@ jobs:
         with: {dotnet-version: '8.0.x'}
       - uses: actions/setup-node@v4
         with: {node-version: '24'}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Rebuild runtime from tracked sources
         shell: pwsh
         run: |
-          Copy-Item site.zip baseline-site.zip
+          python tests/packaging/test-version.py
+          if ($LASTEXITCODE) { throw 'final source version mismatch' }
+          python tests/packaging/test-package.py
+          if ($LASTEXITCODE) { throw 'tracked final bundle differs from source' }
+          git fetch --no-tags --depth=1 origin f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2
+          if ($LASTEXITCODE -or (git rev-parse FETCH_HEAD).Trim() -ne 'f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2') { throw 'Released baseline fetch failed' }
+          python -c "import pathlib,subprocess;pathlib.Path('baseline-site.zip').write_bytes(subprocess.check_output(['git','show','FETCH_HEAD:site.zip']))"
+          if ($LASTEXITCODE -or (Get-FileHash baseline-site.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6') { throw 'Released baseline bytes differ' }
           python pack.py
           if ($LASTEXITCODE) { throw 'pack failed' }
           python tests/packaging/test-package.py
@@ -276,4 +286,7 @@ jobs:
           python pack.py
           if($LASTEXITCODE){throw 'pack failed'}
           .\build.ps1
-          if($LASTEXITCODE -or !(Test-Path Feder_PDF_Setup_5.11.1.exe)){throw 'Installer compile failed'}
+          if($LASTEXITCODE){throw 'Installer compile failed'}
+          [xml]$project=Get-Content -LiteralPath Feder/Feder.csproj
+          $expected="Feder_PDF_Setup_$($project.Project.PropertyGroup.Version).exe"
+          if(!(Test-Path -LiteralPath $expected)){throw 'Expected versioned installer missing'}

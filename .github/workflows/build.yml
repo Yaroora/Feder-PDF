@@ -13,6 +13,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify version and bundled site match source
+        shell: pwsh
+        run: |
+          python tests/packaging/test-version.py
+          if ($LASTEXITCODE) { throw 'Version source mismatch' }
+          python tests/packaging/test-package.py
+          if ($LASTEXITCODE) { throw 'Bundled site differs from source' }
       - name: Build installer
         shell: powershell
         run: .\build.ps1

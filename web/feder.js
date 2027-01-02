@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.11.1'
+const FEDER_VERSION='5.11.2'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 // The custom toolbar must activate on real keyboard events before PDF/document
