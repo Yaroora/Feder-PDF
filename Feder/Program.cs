@@ -222,7 +222,7 @@ internal sealed partial class FederWindow : UserControl {
         if(File.Exists("zoom-preload.js"))await c.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText("zoom-preload.js"));
         await c.AddScriptToExecuteOnDocumentCreatedAsync("window.errors=[];window.onerror=(m,f,l)=>errors.push(m+' '+l);window.onunhandledrejection=e=>errors.push(String(e.reason));console.error=(...a)=>errors.push(a.join(' '))");
 #endif
-        await c.AddScriptToExecuteOnDocumentCreatedAsync("window.FEDER_LANGUAGE="+JsonSerializer.Serialize(FederLocale.Code)+";window.FEDER_LOCALE="+JsonSerializer.Serialize(FederLocale.Tag)+";window.FEDER_LANGUAGE_CHOICE="+JsonSerializer.Serialize(FederLocale.Choice));
+        await c.AddScriptToExecuteOnDocumentCreatedAsync("window.FEDER_LANGUAGE="+JsonSerializer.Serialize(FederLocale.Code)+";window.FEDER_LOCALE="+JsonSerializer.Serialize(FederLocale.Tag)+";window.FEDER_LANGUAGE_CHOICE="+JsonSerializer.Serialize(FederLocale.Choice)+";window.FEDER_HISTORY_TOKENS=true");
         c.Navigate(url);
 #if TEST
         // The tab host runs the tests.

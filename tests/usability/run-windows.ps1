@@ -1,0 +1,71 @@
+# Run only isolated TEST executables with generated synthetic PDFs. No install.
+param([Parameter(Mandatory=$true)][string]$Executable,[Parameter(Mandatory=$true)][string]$RunRoot)
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path -LiteralPath $Executable).Path
+$repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$root=[IO.Path]::GetFullPath($RunRoot)
+if(Test-Path -LiteralPath $root){throw "Use a fresh run directory: $root"}
+New-Item -ItemType Directory -Path $root | Out-Null
+$fixtures=Join-Path $root 'fixtures'; New-Item -ItemType Directory -Path $fixtures | Out-Null
+# Copy generators to disposable directory, so no fixture modifies source.
+foreach($f in @('make-selection-ux-fixture-5111.cjs','make-text-shape-fixture.cjs','make-tool-through-fixture.cjs','make-ux-mode-fixture.cjs')){
+ Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $fixtures
+}
+foreach($f in @('make-two-blank-pages.cjs','make-zoom-annotation-fixture.cjs')){
+ Copy-Item -LiteralPath (Join-Path $repo "tests/performance/$f") -Destination $fixtures
+}
+foreach($f in @('make-group-fixture.cjs','make-render-async-fixture.cjs')){
+ Copy-Item -LiteralPath (Join-Path $repo "tests/bounty/$f") -Destination $fixtures
+}
+Push-Location $fixtures
+try{
+ foreach($f in Get-ChildItem -LiteralPath $fixtures -Filter '*.cjs'){
+  node $f.FullName
+  if($LASTEXITCODE){throw "Fixture generator failed: $($f.Name)"}
+ }
+}finally{Pop-Location}
+Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures 'access-5111.pdf')
+Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures 'blank.pdf')
+$cases=@(
+ @{Task='textshape5111';File='text-over-shapes-5111.pdf';Summary='TEXTSHAPE TOTAL'},
+ @{Task='toolthrough5111';File='tool-through-5111.pdf';Summary='TOOLS TOTAL'},
+ @{Task='selectionux5111';File='selection-ux-5111.pdf';Summary='SELUX TOTAL'},
+ @{Task='modeintent5111';File='mode-fixture-5111.pdf';Summary='MODE INTENT TOTAL';Folder='qa-mode-integrated';Script='mode-intent-native.js'},
+ @{Task='access5111';File='access-5111.pdf';Summary='ACCESS TOTAL'},
+ @{Task='batchopen5111';File=$null;Summary='BATCH OPEN TOTAL'},
+ @{Task='startup5113';File=$null;Summary='STARTUP TOTAL'},
+ @{Task='tabsource5113';File=$null;Summary='TABSOURCE TOTAL'},
+ @{Task='renderasync5113';File='render-async-5113.pdf';Summary='RASYNC TOTAL'},
+ @{Task='grouptranslation5113';File='group-meta-5113.pdf';Summary='GROUPMETA TOTAL'},
+ @{Task='clipboardgeometry5113';File='group-meta-5113.pdf';Summary='CLIPBOARDGEOM TOTAL'},
+ @{Task='textzoom5113';File='zoom-annotation-5112.pdf';Summary='TEXTZOOM TOTAL'},
+ @{Task='arrows5110';File='blank.pdf';Summary='ARROW TOTAL'},
+ @{Task='focus5109';File='blank.pdf';Summary='FOCUS TOTAL'},
+ @{Task='wheel5112';File='blank.pdf';Summary='WHEEL TOTAL'}
+)
+$results=@()
+foreach($case in $cases){
+ $name=$case.Task; $folder=if($case.Folder){$case.Folder}else{"qa-$name"}; $q=Join-Path $root $folder
+ New-Item -ItemType Directory -Path $q | Out-Null
+ Set-Content -LiteralPath (Join-Path $q 'step32') -Value $name -Encoding ascii
+ if($case.Script){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $case.Script) -Destination $q}
+ $arg=$null
+ if($case.File){$arg=Join-Path $q $case.File;Copy-Item -LiteralPath (Join-Path $fixtures $case.File) -Destination $arg}
+ Write-Host "=== $name ==="
+ $p=if($arg){Start-Process -FilePath $exe -WorkingDirectory $q -ArgumentList ('"'+$arg+'"') -WindowStyle Hidden -PassThru}else{Start-Process -FilePath $exe -WorkingDirectory $q -WindowStyle Hidden -PassThru}
+ $timedOut=!$p.WaitForExit(150000)
+ if($timedOut){$p.Kill();$p.WaitForExit()}
+ $log=Join-Path $q 'qa32.log'
+ $body=if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Raw}else{''}
+ Write-Host $body
+ # Exit status alone is not proof: TEST catches exceptions. Require summary,
+ # no explicit failure, and actual zero final JS errors.
+ $match=[regex]::Match($body,[regex]::Escape($case.Summary)+'\s+(\d+) pass 0 fail')
+ $n=if($match.Success){[int]$match.Groups[1].Value}else{0}
+ $ok=!$timedOut -and $p.ExitCode -eq 0 -and $n -gt 0 -and $body -notmatch '(?m)^FAIL\b' -and $body.TrimEnd().EndsWith('[]')
+ $results+= [pscustomobject]@{Task=$name;Passed=$ok;Assertions=$n;Timeout=$timedOut}
+ $results|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'summary.json') -Encoding utf8
+ Write-Host "$name passed=$ok assertions=$n timedOut=$timedOut"
+}
+$results|Format-Table -AutoSize
+if(@($results|Where-Object {!$_.Passed}).Count){throw 'One or more native test scenarios failed; inspect logs.'}

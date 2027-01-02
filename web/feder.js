@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.13'
+const FEDER_VERSION='5.11.1'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -56,7 +56,8 @@ bar.insertAdjacentHTML('beforeend',[
 $('write').className='mint'
 $('write').insertAdjacentHTML('afterbegin',icons.check)
 $('palette').insertAdjacentHTML('afterbegin','<b></b>')
-const panel=document.createElement('div');panel.id='tools';panel.hidden=true;document.body.append(panel)
+const panel=document.createElement('div');panel.id='tools';panel.hidden=true;panel.tabIndex=-1;document.body.append(panel)
+for(const id of ['palette','history']){$(id).setAttribute('aria-controls','tools');$(id).setAttribute('aria-expanded','false')}
 const colors=['#15191e','#677383','#b7c2ca','#ffffff','#dd293e','#fa7919','#ffdf32','#915026','#34bd53','#087243','#13c9c4','#188be6','#2549ce','#7834ce','#ce38bc','#ff88ac']
 const names='Schwarz Grau Silber Weiß Rot Orange Gelb Braun Grün Dunkelgrün Türkis Hellblau Blau Violett Magenta Rosa'.split(' ')
 const pastels=['#fff000','#d7ff15','#73ff24','#19ef85','#ff912e','#ff605b','#ff53bd','#ff9ed8','#04e6b9','#00dbe9','#36bcff','#779aff','#a47aff','#d879ff','#ffbf19','#b5c5d1']
@@ -441,7 +442,7 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   const pending=restorePending;restorePending=null;document.body.inert=pending.inert;tell(m.message)
   break
  }
- case 'history':historyPanel(m.list);break
+ case 'history':historyPanel(m.list,m.request);break
  case 'notice':tell(m.text);break
  case 'deactivate':active=0;cancelSelectionDrag();settleTextDrags();resetToolSwitch();clearPageGestures();insertJob++;ctrlTap=ctrlPress=null;if(!cutting&&app.pdfDocument)mouseMode();break
  case 'usage':updateUsage(m);break
@@ -455,44 +456,103 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   else tell(e.message)
  }
 })
+let panelAnchor=null,panelKeyAction=null,pendingHistory=null,historySequence=0
+function cancelHistory(){if(pendingHistory){if(pendingHistory.tagged)pendingHistory=null;else pendingHistory.wanted=false}}
+function requestHistory(){
+ const doc=app.pdfDocument,tagged=globalThis.FEDER_HISTORY_TOKENS===true
+ if(!tagged&&pendingHistory){pendingHistory.wanted=true;pendingHistory.wantDoc=doc;return}
+ pendingHistory={id:String(++historySequence),tagged,doc,wantDoc:doc,wanted:true}
+ send(tagged?'history:'+pendingHistory.id:'history')
+}
 function pop(id,html){
- panel.style.top='';panel.innerHTML=html;panel.hidden=false
- const x=$(id).getBoundingClientRect().left
+ if(panelAnchor&&panelAnchor!==$(id))panelAnchor.setAttribute('aria-expanded','false')
+ panelAnchor=$(id);panelAnchor.setAttribute('aria-expanded','true')
+ panelKeyAction=null;panel.setAttribute('role','region');panel.setAttribute('aria-labelledby','toolsHeading')
+ panel.style.top='';panel.innerHTML=html;panel.querySelector('h3').id='toolsHeading';panel.hidden=false
+ const x=panelAnchor.getBoundingClientRect().left
  panel.style.left=Math.max(6,Math.min(x,innerWidth-panel.offsetWidth-10))+'px'
 }
-function hide(){panel.hidden=true}
-document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target)&&!e.target.closest?.('#palette'))hide();if(e.target.closest?.('.page'))active=e.pointerId},true)
+const panelItems=()=>[...panel.querySelectorAll('button,input,select,textarea,[tabindex]')].filter(el=>!el.disabled&&el.tabIndex>=0&&el.getClientRects().length)
+function focusPanel(preferred){
+ // A delayed history response must never steal focus from a different control.
+ if(document.activeElement===panelAnchor||panel.contains(document.activeElement))
+  (preferred||panelItems()[0]||panel).focus({preventScroll:true})
+}
+function hide(restoreFocus=false){
+ const anchor=panelAnchor;panelAnchor=null;panelKeyAction=null;cancelHistory()
+ if(anchor)anchor.setAttribute('aria-expanded','false')
+ panel.removeAttribute('role');panel.removeAttribute('aria-labelledby');panel.hidden=true
+ if(restoreFocus&&anchor?.isConnected&&!anchor.disabled)anchor.focus({preventScroll:true})
+}
+panel.addEventListener('focusout',e=>{if(panelAnchor&&!panel.hidden&&e.relatedTarget&&!panel.contains(e.relatedTarget)&&e.relatedTarget!==panelAnchor)hide()})
+window.addEventListener('keydown',e=>{
+ if(!panelAnchor||panel.hidden||(!panel.contains(e.target)&&e.target!==panelAnchor))return
+ if(e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopImmediatePropagation();hide(true);return}
+ if(panel.contains(e.target)&&!e.isComposing){
+  if(panelKeyAction?.(e)){e.preventDefault();e.stopImmediatePropagation();return}
+  if(e.target.matches('button')&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&['Enter',' '].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)e.target.click();return}
+  if(e.target.id==='weight'&&e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();e.target.blur();hide(true);return}
+  if(!typing(e.target)&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Delete','Backspace'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();return}
+ }
+ if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey||!panel.contains(e.target))return
+ const items=panelItems(),first=items[0],last=items.at(-1)
+ if(e.shiftKey&&(e.target===first||!first)){e.preventDefault();e.stopImmediatePropagation();hide(true)}
+ else if(!e.shiftKey&&(e.target===last||!last)){
+  const controls=[...bar.querySelectorAll('button')].filter(b=>!b.disabled&&b.tabIndex>=0&&b.getClientRects().length)
+  const next=controls[controls.indexOf(panelAnchor)+1]||panelAnchor
+  e.preventDefault();e.stopImmediatePropagation();hide();next?.focus({preventScroll:true})
+ }
+},true)
+document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target)&&!e.target.closest?.('#palette,#history'))hide();if(e.target.closest?.('.page'))active=e.pointerId},true)
 for(const evt of ['pointerup','pointercancel'])window.addEventListener(evt,e=>{if(active===e.pointerId)active=0},true)
 window.addEventListener('blur',()=>{active=0})
-$('history').onclick=()=>send('history')
-function historyPanel(list){
+$('history').onclick=()=>{if(!panel.hidden&&panelAnchor===$('history'))hide(true);else{hide();requestHistory()}}
+$('history').addEventListener('blur',()=>cancelHistory())
+function historyPanel(list,request){
+ const p=pendingHistory
+ if(!p||(p.tagged?request!==p.id:request!=null))return
+ pendingHistory=null
+ if(!p.wanted||p.wantDoc!==app.pdfDocument)return
+ if(p.doc!==p.wantDoc){requestHistory();return}
  pop('history','<h3>Versionsverlauf</h3><p>Frühere Stände auf diesem PC. Zum Wiederherstellen anklicken.</p>'+(list.length?'':'<p>Noch keine Versionen.</p>'))
  for(const item of list){
   const b=document.createElement('button')
   const stamp=item.id.slice(0,19).replace(/ (\d+)-(\d+)-(\d+)/,' $1:$2:$3')
   const date=document.createElement('span'),size=document.createElement('small')
   date.textContent=stamp;size.textContent=Math.ceil(item.size/1024)+' KB'
-  b.className='historyRow';b.append(date,size)
-  b.title='Diese Version wiederherstellen'
+  b.type='button';b.className='historyRow';b.append(date,size)
+  b.title='Diese Version wiederherstellen';b.setAttribute('aria-label',tr('Diese Version wiederherstellen')+': '+stamp+', '+size.textContent)
   b.onclick=()=>{
    if(restorePending||busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');return}
    hide();send('restorePrompt:'+item.id)
   }
   panel.append(b)
  }
+ panelKeyAction=e=>{
+  const rows=panelItems(),i=rows.indexOf(e.target)
+  if(i<0||e.ctrlKey||e.altKey||e.metaKey)return false
+  const next=e.key==='Home'?0:e.key==='End'?rows.length-1:e.key==='ArrowDown'?(i+1)%rows.length:e.key==='ArrowUp'?(i+rows.length-1)%rows.length:null
+  if(next===null)return false
+  rows[next].focus({preventScroll:true});return true
+ }
+ focusPanel()
 }
 const scale=()=>send('scale:'+(localStorage.federScale||100))
 scale()
 for(const cmd of ['undo','redo'])$(cmd).onclick=()=>ui()?.[cmd]()
-let lastPaletteColor
+let lastPaletteColor,modeIntent=0,pendingAreaIntent=0
 function state(){
  const mode=app.pdfViewer?.annotationEditorMode,body=document.body.classList
- const selecting=members.length>0||body.contains('objectSelected')||body.contains('auxSelected')
+ const selecting=!!pendingAreaIntent||members.length>0||body.contains('objectSelected')||body.contains('auxSelected')
  const selected=cutting?'cut':selecting?'mouse':body.contains('drawingShapes')?'shapes':erase?'rub':document.getElementById('guide')?'rule':mode===15?'pen':mode===9?'mark':mode===3?'textTool':mode===101?'sign':'mouse'
+ body.toggle('federTextPlacement',mode===3&&selected==='textTool')
  for(const id of ['mouse','pen','mark','rub','cut','shapes','rule','textTool','sign']){const b=$(id),v=String(id===selected);if(b.getAttribute('aria-pressed')!==v)b.setAttribute('aria-pressed',v)}
  const disabled=$('editorInkButton').disabled;for(const id of ['mouse','pen','mark','rub','palette','cut','rule','textTool','sign','shapes']){const b=$(id);if(b.disabled!==disabled)b.disabled=disabled}
  document.body.classList.toggle('erase',erase)
- document.body.classList.toggle('inking',ink()&&!document.body.classList.contains('objectSelected'))
+ // The explicit drawing tool owns left-button gestures even over an existing editor.
+ // Mouse/selected-object mode and Text/Signature keep their normal hit targets.
+ body.toggle('federDrawingThrough',!selecting&&!cutting&&['pen','mark','rub','rule','shapes'].includes(selected))
+ document.body.classList.toggle('inking',ink()&&!selecting)
  const color=pens()[params[tool][0]];if(lastPaletteColor!==color){$('palette').querySelector('b').style.background=color;lastPaletteColor=color}
 }
 function apply(){
@@ -503,10 +563,28 @@ function apply(){
 }
 function palette(){
  const [n,w]=params[tool],p=tool==='pen'
- pop('palette','<h3>'+(p?'Stift':'Marker')+'</h3><div id="swatches">'+pens().map((c,i)=>'<button title="'+(p?names:pastelNames)[i]+'" class="'+(i===n?'picked':'')+'"></button>').join('')+'</div><label>Linienstärke <input class="numWidth" type="number" id="weight" min="'+(p?1:8)+'" max="'+(p?20:24)+'" value="'+w+'"></label>')
+ pop('palette','<h3>'+(p?'Stift':'Marker')+'</h3><div id="swatches" role="radiogroup" aria-label="Farbe und Stärke">'+pens().map((c,i)=>'<button type="button" role="radio" aria-checked="'+(i===n)+'" tabindex="'+(i===n?0:-1)+'" title="'+(p?names:pastelNames)[i]+'" aria-label="'+(p?names:pastelNames)[i]+'" class="'+(i===n?'picked':'')+'"></button>').join('')+'</div><label>Linienstärke <input class="numWidth" type="number" id="weight" min="'+(p?1:8)+'" max="'+(p?20:24)+'" value="'+w+'"></label>')
  const update=()=>{localStorage.federPens=JSON.stringify(params);apply()}
- Array.from($('swatches').children).forEach((b,i)=>{b.style.backgroundColor=pens()[i];b.onclick=()=>{params[tool][0]=i;update();palette()}})
- bindNumber($('weight'),()=>params[tool][1],w=>{params[tool][1]=w;update()})
+ const swatches=[...$('swatches').children]
+ function pickColor(i,focus=false){
+  params[tool][0]=i;update()
+  // Updating in place keeps focus and the accessible selection state stable.
+  swatches.forEach((b,j)=>{const checked=i===j;b.classList.toggle('picked',checked);b.setAttribute('aria-checked',String(checked));b.tabIndex=checked?0:-1})
+  if(focus)swatches[i].focus({preventScroll:true})
+ }
+ swatches.forEach((b,i)=>{b.style.backgroundColor=pens()[i];b.onclick=()=>pickColor(i)})
+ panelKeyAction=e=>{
+  const i=swatches.indexOf(e.target)
+  if(i<0||e.ctrlKey||e.altKey||e.metaKey)return false
+  const cols=Math.max(1,getComputedStyle($('swatches')).gridTemplateColumns.split(' ').length)
+  const move={ArrowLeft:-1,ArrowRight:1,ArrowUp:-cols,ArrowDown:cols}[e.key]
+  const next=e.key==='Home'?0:e.key==='End'?swatches.length-1:move===undefined?null:(i+move+swatches.length)%swatches.length
+  if(next===null)return false
+  pickColor(next,true);return true
+ }
+ const weight=$('weight')
+ bindNumber(weight,()=>params[tool][1],w=>{params[tool][1]=w;update()})
+ focusPanel(swatches[n])
 }
 function select(id,show=false){
  if(cutting)cancelCut()
@@ -518,11 +596,13 @@ function select(id,show=false){
 }
 for(const id of ['pen','mark'])$(id).onclick=()=>{
  if(id==='mark'&&markSelected())return
+ // Ruler also uses mode 15; an explicit Pen choice must leave the ruler.
+ if(id==='pen'&&guide)clearGuide()
  if(!erase&&(id==='pen'?ink():marker())){hide();return}
  select(id)
 }
-$('palette').onclick=()=>panel.hidden?select(tool,true):hide()
-$('rub').onclick=()=>{const next=!erase;select('pen',false);erase=next;state()}
+$('palette').onclick=()=>!panel.hidden&&panelAnchor===$('palette')?hide(true):select(tool,true)
+$('rub').onclick=()=>{if(erase){mouseMode();return}select('pen',false);erase=true;state()}
 new MutationObserver(state).observe($('editorInkButton'),{attributes:true,attributeFilter:['disabled']})
 app.eventBus.on('federannotationeditormodeerror',()=>tell(tr('Werkzeug nicht verfügbar. Erneut versuchen.')))
 app.eventBus.on('annotationeditormodechanged',()=>{
@@ -559,7 +639,7 @@ function removeAt(e){
 let ctrlPress=null,insertJob=0
 function pickingMode(){
  return !guide&&!erase&&!shapeKind&&!cutting&&
-  (app.pdfViewer.annotationEditorMode===0||!!(members.length||picked||auxiliary||waiting))
+  (app.pdfViewer.annotationEditorMode===0||!!(pendingAreaIntent||members.length||picked||auxiliary||waiting))
 }
 function ctrlStart(e){
  if(!pickingMode())return
@@ -748,6 +828,15 @@ function installToolSwitch(){
 const resetToolSwitch=installToolSwitch()
 
 let batchBusy=0,multiDrag=null,marquee=null,lastBox=0,suppressMenu=0,eraserSession=null
+// Only a deliberate tool choice invalidates an outstanding promotion or
+// insertion. Zoom, scroll and external focus changes do not end editing.
+function invalidateModeIntent(){
+ modeIntent++;pendingAreaIntent=0;insertJob++;ctrlTap=ctrlPress=null
+ cancelSelectionDrag();cancelPenErase(false);rubId=null
+}
+bar.addEventListener('click',e=>{
+ if(e.target.closest('#mouse,#textTool,#pen,#mark,#rub,#rule,#shapes,#cut,#sign,#rotate,#palette'))invalidateModeIntent()
+},true)
 const groupBox=document.createElement('div')
 groupBox.id='multiBox'
 for(let i=0;i<4;i++){
@@ -791,27 +880,32 @@ viewer.addEventListener('scroll',postponeBox,{passive:true})
 window.addEventListener('resize',postponeBox)
 for(const name of ['scalechanging','rotationchanging'])app.eventBus.on(name,postponeBox)
 bar.addEventListener('click',e=>{if(members.length&&e.target.closest('button')){clearMulti();if(e.target.closest('#pen')){stop(e);select('pen')}}},true)
-async function sessionLayer(index){
+async function sessionLayer(index,stillCurrent=()=>true){
  const doc=app.pdfDocument
+ if(!stillCurrent())return null
  if(!doc||!ui())throw Error('PDF noch nicht bereit.')
  if(![3,9,13,15,101].includes(app.pdfViewer.annotationEditorMode))app.pdfViewer.annotationEditorMode={mode:15}
  const limit=performance.now()+3500
  do{
+  if(!stillCurrent())return null
   const layer=ui()?.getLayer(index)
   if(layer?.div?.isConnected&&!layer.div.classList.contains('nonEditing')&&ui().getMode()>0&&layer.federReady?.()!==false)return layer
   await new Promise(resolve=>setTimeout(resolve,16))
  }while(performance.now()<limit&&doc===app.pdfDocument)
+ if(!stillCurrent())return null
  throw Error('Die Seite wird noch geladen.')
 }
 async function selectArea(g,point=false){
+ const intent=++modeIntent,doc=app.pdfDocument
+ const stillCurrent=()=>intent===modeIntent&&doc===app.pdfDocument
+ insertJob++;cancelPenErase(false);pendingAreaIntent=intent;state()
  batchBusy++
  try{
   const keep=g.add?members.length?members.slice():[picked||auxiliary||ui().firstSelectedEditor].filter(editable):[]
   if(focusEditor?.isInEditMode())focusEditor.commitOrRemove()
   hide();stopShapes();clearGuide();erase=false
-  const doc=app.pdfDocument
-  await sessionLayer(g.index)
-  if(doc!==app.pdfDocument)return
+  await sessionLayer(g.index,stillCurrent)
+  if(!stillCurrent())return
   const items=[...new Set(ui().getEditors(g.index))].filter(editable)
   const result=new Set(keep.filter(ed=>ed.pageIndex===g.index))
   items.reverse();if(point&&g.preferHighlight)items.sort((a,b)=>Number(b.editorType==="highlight")-Number(a.editorType==="highlight"))
@@ -824,7 +918,9 @@ async function selectArea(g,point=false){
    if(point)break
   }
   markMany([...result])
- }catch(err){tell(err.message)}finally{batchBusy--}
+ }catch(err){if(stillCurrent())tell(err.message)}finally{
+  batchBusy--;if(pendingAreaIntent===intent){pendingAreaIntent=0;state()}
+ }
 }
 function groupStart(e){
  // Right-selection is independent of drawing mode: do not demote existing
@@ -842,7 +938,11 @@ function groupStart(e){
  const inBox=groupBox.contains(e.target)
  const page=inBox?app.pdfViewer.getPageView(members[0].pageIndex).div:e.target.closest?.('.page')
  if(!page)return
- if(batchBusy){stop(e);return}
+ if(batchBusy){
+  stop(e)
+  if(pendingAreaIntent&&e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)mouseMode()
+  return
+ }
  const index=+page.dataset.pageNumber-1,add=e.ctrlKey||e.shiftKey
  if(e.button===2&&e.pointerType==='mouse'){
   marquee={id:e.pointerId,index,add,x:e.clientX,y:e.clientY}
@@ -1029,6 +1129,57 @@ function deleteMany(list){
  clearMulti();clearPick()
  ui().federReplace(list,[]);changed();mouseMode()
 }
+// Keep pasted objects near their source, but do not place every repeated paste
+// on the very same rectangle. No clipboard contents are retained between actions.
+function pastePlacement(data,view,viewport,occupied=[]){
+ if(!data.length||!validSelectionRect(view,false))throw Error('Keine gültige Auswahl.')
+ const [x,y,w,h]=view
+ let l=Infinity,b=Infinity,r=-Infinity,t=-Infinity
+ for(const d of data){if(!validSelectionRect(d.rect))throw Error('Keine gültige Auswahl.');l=Math.min(l,d.rect[0]);b=Math.min(b,d.rect[1]);r=Math.max(r,d.rect[2]);t=Math.max(t,d.rect[3])}
+ const f=Math.min(1,r>l?(w-x)/(r-l):1,t>b?(h-y)/(t-b):1)
+ if(!Number.isFinite(f)||f<=0)throw Error('Keine gültige Auswahl.')
+ const minX=x-l*f,maxX=w-r*f,minY=y-b*f,maxY=h-t*f
+ if(![minX,maxX,minY,maxY].every(Number.isFinite))throw Error('Keine gültige Auswahl.')
+ // Each axis is 16 PDF units, but oriented in the viewer's visual direction.
+ let ax=[16,0],ay=[0,-16]
+ if(viewport?.convertToPdfPoint&&Number.isFinite(viewport.scale)&&viewport.scale>0){
+  const q=viewport.convertToPdfPoint(0,0),px=viewport.convertToPdfPoint(16*viewport.scale,0),py=viewport.convertToPdfPoint(0,16*viewport.scale)
+  const a=[px[0]-q[0],px[1]-q[1]],c=[py[0]-q[0],py[1]-q[1]]
+  if([...a,...c].every(Number.isFinite)){ax=a;ay=c}
+ }
+ // A bounded spatial index avoids scanning every existing annotation for
+ // every candidate offset on pages with many annotations.
+ const buckets=new Map(),epsilon=1.25,cell=4
+ for(const rect of occupied)if(validSelectionRect(rect)){
+  const k=Math.floor(rect[0]/cell),list=buckets.get(k)||[];list.push(rect);buckets.set(k,list)
+ }
+ function collides(tx,ty){
+  for(const d of data){
+   const q=d.rect.map((n,i)=>n*f+(i%2?ty:tx)),k=Math.floor(q[0]/cell)
+   for(let j=-1;j<=1;j++)if(buckets.get(k+j)?.some(rect=>q.every((n,i)=>Math.abs(n-rect[i])<=epsilon)))return true
+  }
+  return false
+ }
+ const seen=new Set();let fallback=null
+ const test=(i,j)=>{
+  const tx=clamp(ax[0]*i+ay[0]*j,minX,maxX),ty=clamp(ax[1]*i+ay[1]*j,minY,maxY)
+  const key=tx.toFixed(4)+':'+ty.toFixed(4);if(seen.has(key))return null;seen.add(key)
+  const out={f,tx,ty};fallback??=out
+  return collides(tx,ty)?null:out
+ }
+ for(const n of [1,2,3,4,6,8]){const out=test(n,n);if(out)return out}
+ for(const n of [1,2,3,4,6,8])for(const [i,j] of [[-1,1],[1,-1],[-1,-1],[1,0],[0,1],[-1,0],[0,-1]]){const out=test(i*n,j*n);if(out)return out}
+ // A full-page selection may have no legal offset. Still paste it and leave
+ // the new items selected so the user can move them when there is room.
+ return fallback||{f,tx:clamp(0,minX,maxX),ty:clamp(0,minY,maxY)}
+}
+function occupiedPasteRects(index){
+ const rects=[]
+ for(const ed of ui()?.getEditors(index)||[])if(ed&&!ed.deleted&&!ed.isEmpty())try{
+  const r=ed.editorType==='freetext'?ed.getRect(0,0):ed.getPDFRect();if(validSelectionRect(r))rects.push(r)
+ }catch{}
+ return rects
+}
 const clipboardType='application/x-feder-pdf'
 for(const type of ['copy','cut'])window.addEventListener(type,e=>{
  if(typing(e.target)||!app.pdfDocument||cutting||!e.clipboardData)return
@@ -1052,10 +1203,8 @@ window.addEventListener('paste',e=>{
   if(!Array.isArray(data)||!data.length||!data.every(d=>d&&[3,9,13,15,101].includes(d.annotationType)&&validSelectionRect(d.rect)&&(!d.bitmapUrl||/^data:image\//.test(d.bitmapUrl))))throw Error('Keine gültige Auswahl.')
   const index=app.pdfViewer.currentPageNumber-1,view=app.pdfViewer.getPageView(index)?.pdfPage?.view
   if(!validSelectionRect(view,false))throw Error('Keine gültige Auswahl.')
-  const [x,y,w,h]=view
-  const l=Math.min(...data.map(d=>d.rect[0])),b=Math.min(...data.map(d=>d.rect[1])),r=Math.max(...data.map(d=>d.rect[2])),t=Math.max(...data.map(d=>d.rect[3]))
-  const f=Math.min(1,(w-x)/(r-l),(h-y)/(t-b))
-  replaceMany([],data,index,f,clamp(16,x-l*f,w-r*f),clamp(-16,y-b*f,h-t*f))
+  const {f,tx,ty}=pastePlacement(data,view,app.pdfViewer.getPageView(index).viewport,occupiedPasteRects(index))
+  replaceMany([],data,index,f,tx,ty)
  }catch(err){tell(err.message)}
 },true)
 window.addEventListener('keydown',e=>{
@@ -1092,16 +1241,23 @@ window.addEventListener('keydown',e=>{
  }
 },true)
 async function startPenErase(e,page){
- const index=+page.dataset.pageNumber-1,session=eraserSession={id:e.pointerId,points:[e],done:false,page}
+ const index=+page.dataset.pageNumber-1,doc=app.pdfDocument,session=eraserSession={id:e.pointerId,points:[e],done:false,page,doc}
+ const stillCurrent=()=>eraserSession===session&&doc===app.pdfDocument
  hide();clearPick()
  if(e.isTrusted)page.setPointerCapture(e.pointerId)
  try{
-  await sessionLayer(index)
-  if(eraserSession!==session)return
+  await sessionLayer(index,stillCurrent)
+  if(!stillCurrent())return
   session.ready=true
   for(const p of session.points)removeAt(p)
   if(session.done){eraserSession=null;mouseMode()}
- }catch(err){eraserSession=null;tell(err.message)}
+ }catch(err){if(stillCurrent()){eraserSession=null;tell(err.message)}}
+}
+function cancelPenErase(returnMouse){
+ const s=eraserSession;if(!s)return
+ eraserSession=null
+ try{if(s.page.hasPointerCapture(s.id))s.page.releasePointerCapture(s.id)}catch{}
+ if(returnMouse&&s.doc===app.pdfDocument)mouseMode()
 }
 function finishPenErase(){
  const s=eraserSession;if(!s)return
@@ -1111,14 +1267,16 @@ for(const type of ['pointermove','pointerup','pointercancel'])window.addEventLis
  if(!eraserSession||eraserSession.id!==e.pointerId)return
  stop(e)
  const s=eraserSession
+ if(type==='pointercancel'){cancelPenErase(true);return}
  if(type==='pointermove'&&e.buttons&&!s.done){if(s.ready)removeAt(e);else s.points.push(e)}
- else finishPenErase()
+ else if(type==='pointerup')finishPenErase()
+ else if(!s.done)cancelPenErase(true)
 },true)
 window.addEventListener('lostpointercapture',e=>{
  if(rubId===e.pointerId)rubId=null
- if(eraserSession?.id===e.pointerId)finishPenErase()
+ if(eraserSession?.id===e.pointerId&&!eraserSession.done)cancelPenErase(true)
 },true)
-window.addEventListener('blur',()=>{rubId=null;finishPenErase()})
+window.addEventListener('blur',()=>{rubId=null;if(eraserSession&&!eraserSession.done)cancelPenErase(true)})
 
 function normalizeScroll(v){
  // Migrate tabs saved in single-page mode before 4.0.
@@ -1976,7 +2134,8 @@ for(const type of ['pointermove','pointerup','pointercancel'])window.addEventLis
 window.addEventListener('blur',()=>{if(textGesture){textGesture.cancel=true;endTextGesture(textGesture)}})
 $('textTool').onclick=()=>{
  if(cutting)cancelCut()
- app.pdfViewer.annotationEditorMode={mode:isText()?0:3}
+ if(isText())mouseMode()
+ else app.pdfViewer.annotationEditorMode={mode:3}
 }
 $('rotate').onclick=e=>{
  if(block)return
@@ -2034,7 +2193,7 @@ function turn(a){
  guide.querySelector('output').textContent=''
 }
 $('rule').onclick=()=>{
- if(guide){clearGuide();return}
+ if(guide){mouseMode();return}
  select('pen',false)
  guide=document.createElement('div');guide.id='guide'
  guide.style.left='20vw';guide.style.top='42vh'
@@ -2333,8 +2492,9 @@ function clearPick(){
  if(!shapeKind){shapeBar.hidden=true;document.body.classList.remove('drawingShapes')}
 }
 function mouseMode(){
- clearMulti()
  if(block)return
+ invalidateModeIntent()
+ clearMulti()
  if(cutting)cancelCut()
  clearPick();stopShapes();clearGuide();hide();erase=false
  finishEdit();ui()?.unselectAll();focusEditor=null
@@ -2563,13 +2723,14 @@ window.addEventListener('pointerdown',e=>{
  if(e.button!==0||e.ctrlKey||e.shiftKey||!viewer.contains(e.target)||!ui()||!pickingMode())return
  if(picked&&boxUI.contains(e.target)){stop(e);startObject(e);return}
  if(auxiliary&&auxiliary.div?.contains(e.target))return
- if(!picked&&!auxiliary&&app.pdfViewer.annotationEditorMode!==0)return
+ if(pendingAreaIntent){stop(e);mouseMode();return}
+ if(!picked&&!auxiliary&&!waiting&&app.pdfViewer.annotationEditorMode!==0)return
  if(e.target.closest('.freeTextEditor,.freeTextAnnotation')){
-  if(picked||auxiliary){clearPick();app.pdfViewer.annotationEditorMode={mode:3,editId:e.target.closest('.freeTextEditor')?.federEditor?.uid||e.target.closest('.freeTextAnnotation')?.dataset.annotationId}}
+  if(picked||auxiliary||waiting){clearPick();app.pdfViewer.annotationEditorMode={mode:3,editId:e.target.closest('.freeTextEditor')?.federEditor?.uid||e.target.closest('.freeTextAnnotation')?.dataset.annotationId}}
   return
  }
  const obj=findObject(e)
- if(!obj&&!picked&&!auxiliary)return
+ if(!obj&&!picked&&!auxiliary&&!waiting)return
  stop(e);clearPick()
  if(obj)activateObject(obj,e,false);else mouseMode()
 },true)
@@ -2898,7 +3059,7 @@ function pageUnder(x,y){
  return document.elementsFromPoint(x,y).find(el=>el.classList.contains('page')&&viewer.contains(el))
 }
 window.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.isComposing||document.querySelector('dialog[open]')||typing(e.target)||e.target.isContentEditable)return
+ if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.isComposing||document.querySelector('dialog[open]')||typing(e.target)||e.target.isContentEditable||e.target.closest?.('#tools'))return
  if(e.key==='F8'){stop(e);if(!e.repeat)showDiagnostics();return}
  if(!app.pdfDocument||!ui()||cutting||block||active||batchBusy||multiDrag||objectDrag||textMove||straight||focusEditor?.isInEditMode())return
  const id=Object.keys(bindings).find(k=>bindings[k]===e.key.toUpperCase())

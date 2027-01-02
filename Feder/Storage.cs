@@ -52,6 +52,10 @@ partial class FederWindow {
 #endif
         view.CoreWebView2.PostWebMessageAsJson(json);
     }
+    internal bool TryBatchOpenNotice(string text){
+        if(!DialogReady)return false;
+        try{Reply(new{action="notice",text});return true;}catch{return false;}
+    }
     async void Receive(CoreWebView2WebMessageReceivedEventArgs e){
         if(IsDisposed||rendererExited||!e.Source.StartsWith(Origin+"/web/viewer.html?file="))return;
         try{await HandleRequest(e.TryGetWebMessageAsString(),e);}
@@ -108,13 +112,22 @@ partial class FederWindow {
                 case "reset":if(!writing){approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
                 case "batch":
                     var files=(e??throw new InvalidOperationException()).AdditionalObjects.OfType<CoreWebView2File>().Select(o=>o.Path).Where(p=>p.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)).ToArray();
-                    desk.BeginInvoke(new Action(()=>{foreach(var f in files)desk.Open(f);}));break;
+                    desk.BeginInvoke(new Action(()=>desk.OpenBatch(files,source:this)));break;
                 case "open":desk.Choose();break;
                 case "new":desk.AddBlank();break;
-                case "history":
-                    if(current==null)return;
+                case string req when req=="history"||req.StartsWith("history:"):
+                    string? request=req=="history"?null:req[8..];
+                    if(request!=null&&(request.Length>20||!long.TryParse(request,out long requestId)||requestId<1))break;
+                    if(current==null){if(request!=null)Reply(new{action="history",request,list=Array.Empty<object>()});break;}
                     var list=Directory.Exists(Versions)?Directory.GetFiles(Versions,"*.pdf").OrderDescending().Select(f=>new{id=Path.GetFileName(f),size=new FileInfo(f).Length}).ToArray():[];
-                    Reply(new{action="history",list});break;
+#if TEST
+                    accessHistoryReceived++;var historyHold=accessHistoryHold;if(historyHold!=null)await historyHold.Task;
+#endif
+                    Reply(new{action="history",request,list});
+#if TEST
+                    accessHistorySent++;
+#endif
+                    break;
                 case string req when req.StartsWith("restorePrompt:"):
                     string item=req[14..];
                     if(desk.active!=this||writing||current==null||baseline==null||item!=Path.GetFileName(item)||!item.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)||!File.Exists(Path.Combine(Versions,item)))break;

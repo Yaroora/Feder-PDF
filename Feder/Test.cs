@@ -113,6 +113,12 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
      strip.Toggle(g);await Task.Delay(60);Bar("mid33");await Task.Delay(200);Bar("fold32");
      MaximizeOrRestore();Log(WindowState+" "+Bounds);MaximizeOrRestore();Log(WindowState+" "+Bounds);
    }else if(task=="host5111"){await TestHost5111();
+   }else if(task=="batchopen5111"){await TestBatchOpen5111();
+   }else if(task=="selectionux5111"){await TestSelectionUX5111();
+   }else if(task=="access5111"){await TestAccess5111();
+   }else if(task=="modeintent5111"){await TestModeIntent5111();
+   }else if(task=="toolthrough5111"||task=="toolobserve5111"){await TestToolThrough5111();
+   }else if(task=="textshape5111"||task=="textshapeobserve5111"){await TestTextOverShapes5111();
    }else if(task=="restore"){
      Log("tabs "+tabs.Count+" "+active!.Group?.Name+" "+active.Group?.ColorIndex+" "+active.Group?.Collapsed+" shared="+(tabs[0].Group==tabs[1].Group));
      Bar("restore32");SelectTab(tabs[0]);await Ready(active!);Bar("unfold32");

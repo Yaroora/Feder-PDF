@@ -168,6 +168,8 @@ body.start #fed #open span{display:inline}
 body.formatting #toolbarViewer{visibility:hidden}
 .annotationLayer .popupAnnotation,.annotationLayer .popup,.annotationLayer .textAnnotation,.commentButton,.commentPopup,#editorComment,#commentManagerDialog,.commentManager,.editToolbar .comment{display:none!important;pointer-events:none!important}
 .annotationEditorLayer.nonEditing .freeTextEditor{pointer-events:auto!important;cursor:grab!important}
+/* Text placement belongs to the page, not the transparent bounding box of an existing ink shape. */
+body.federTextPlacement .annotationEditorLayer:not(.nonEditing):not(.disabled) :is(.inkEditor,.inkEditor *){pointer-events:none!important}
 .annotationLayer .freeTextAnnotation,.freeTextEditor:not(:has([contenteditable=true])) *{cursor:grab!important}
 body.movingText,body.movingText *{cursor:grabbing!important}
 body .freeTextEditor.selectedEditor{box-shadow:none!important;border-color:transparent!important;outline:2px solid #209878!important;outline-offset:3px!important;border-radius:2px}
@@ -231,6 +233,9 @@ body.objectSelected #objectBox i{cursor:var(--grip,grab)!important}
 #viewerContainer.centerSingle #viewer>.page{flex:none}
 #objectBox{z-index:200000!important;touch-action:none;user-select:none;background:rgba(9,130,104,.025)}
 body.objectSelected .page .inkEditor.selectedEditor,body.objectSelected .page .inkEditor.selectedEditor *{pointer-events:none!important}
+/* A pen/marker gesture must reach its editing surface, not an older object's invisible hit box. */
+body.federDrawingThrough .annotationEditorLayer:is(.inkEditing,.highlightEditing):not(.nonEditing) :is(.freeTextEditor,.inkEditor,.highlightEditor,.stampEditor,.signatureEditor),
+body.federDrawingThrough .annotationEditorLayer:is(.inkEditing,.highlightEditing):not(.nonEditing) :is(.freeTextEditor,.inkEditor,.highlightEditor,.stampEditor,.signatureEditor) *{pointer-events:none!important}
 #shapeBar label{color:#184741;font:600 12px "Segoe UI";margin:0 3px 0 7px}
 #shapeBar .numWidth{margin-right:6px}
 #fed #write {min-width:128px}
@@ -364,3 +369,9 @@ body.objectSelected .page .inkEditor.selectedEditor,body.objectSelected .page .i
 .annotationLayer .annotationContent.freetext.federNaturalText{width:max-content!important;max-width:none;white-space:pre!important;overflow:visible}
 .annotationLayer .annotationContent.freetext.federRecoveredText{width:max-content;height:auto;white-space:pre-wrap!important;overflow:visible;line-height:1.35}
 .annotationLayer .annotationContent.freetext.federRecoveredText.federRecoveredFixed{width:100%}
+
+@media screen{
+ #fed button:focus-visible{outline:2px solid #a3ffdc;outline-offset:1px}
+ #tools button:focus-visible,#tools input:focus-visible,#tools #swatches button:focus-visible{outline:2px solid #166fbe;outline-offset:3px}
+ #tools #swatches button.picked:focus-visible{box-shadow:inset 0 0 0 1px #10393638,0 0 0 2px #158367}
+}

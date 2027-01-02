@@ -1,0 +1,63 @@
+name: Feder usability QA
+on:
+  push:
+    branches: [qa/feder-5.11.1-usability]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Repack QA-only web changes
+        shell: pwsh
+        run: |
+          @'
+          import zipfile,pathlib,os
+          p=pathlib.Path('site.zip')
+          tmp=pathlib.Path('site.qa.zip')
+          change={'web/feder.js','web/feder.css'}
+          with zipfile.ZipFile(p) as src,zipfile.ZipFile(tmp,'w') as dst:
+              assert len(src.infolist())==len(set(src.namelist()))
+              for i in src.infolist():
+                  b=pathlib.Path(i.filename).read_bytes().replace(b'\r\n',b'\n') if i.filename in change else src.read(i.filename)
+                  dst.writestr(i,b)
+          with zipfile.ZipFile(tmp) as z:
+              assert z.testzip() is None
+              for n in change:
+                  assert z.read(n)==pathlib.Path(n).read_bytes().replace(b'\r\n',b'\n')
+          os.replace(tmp,p)
+          '@ | python -
+          if ($LASTEXITCODE) { throw 'QA package failed' }
+      - name: Source regression checks
+        shell: pwsh
+        run: |
+          foreach($p in @('text-shape-gating.test.mjs','selection-paste-placement-5111.mjs','host-batch-model.mjs','test-history-token.cjs','test-mode-intent-5111.cjs')) {
+            node "tests/usability/$p"
+            if($LASTEXITCODE){throw "Source regression failed: $p"}
+          }
+      - name: Build isolated TEST executable
+        shell: pwsh
+        run: |
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-usability-test
+          if ($LASTEXITCODE) { throw 'TEST build failed' }
+      - name: Run serial native WebView2 tests
+        shell: pwsh
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-usability-test\Feder.exe -RunRoot .\qa-usability-run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Feder-usability-QA-logs
+          path: |
+            qa-usability-run/**/qa32.log
+            qa-usability-run/summary.json
+            qa-usability-run/**/mode-intent-results.json
+          if-no-files-found: warn

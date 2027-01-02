@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../../web/feder.js',import.meta.url),'utf8');
+const valid=source.slice(source.indexOf('function validSelectionRect('),source.indexOf('function remapData('));
+const helper=source.slice(source.indexOf('function pastePlacement('),source.indexOf('function occupiedPasteRects('));
+assert.ok(helper.includes('return fallback'));
+const c={Math,Number,Array,ArrayBuffer,Map,Set,Error,clamp:(n,l,h)=>Math.max(l,Math.min(h,n))};vm.createContext(c);vm.runInContext(valid+helper,c);
+const place=(rs,view=[0,0,600,800],viewport=null,occupied=[])=>c.pastePlacement(rs.map(rect=>({rect})),view,viewport,occupied);
+const mapped=(r,p)=>r.map((n,i)=>n*p.f+(i%2?p.ty:p.tx));const inside=(r,v)=>r[0]>=v[0]-1e-8&&r[1]>=v[1]-1e-8&&r[2]<=v[2]+1e-8&&r[3]<=v[3]+1e-8;
+const near=(a,b)=>a.every((x,i)=>Math.abs(x-b[i])<1e-9);let count=0;
+function test(name,fn){fn();console.log('PASS',name);count++}
+test('first ordinary paste retains previous 16pt offset',()=>{const p=place([[100,100,140,140]]);assert.equal(p.f,1);assert.equal(p.tx,16);assert.equal(p.ty,-16)});
+test('repeat paste cascades rather than exact overlap',()=>{const r=[100,100,140,140],occupied=[r];for(let i=0;i<6;i++){const p=place([r],[0,0,600,800],null,occupied);const q=mapped(r,p);assert.ok(!occupied.some(a=>near(q,a)));assert.ok(inside(q,[0,0,600,800]));occupied.push(q)}});
+test('bottom-right edge chooses visible opposite offset',()=>{const r=[560,0,600,40];const p=place([r],[0,0,600,800],null,[r]);assert.ok(p.tx!==0||p.ty!==0);assert.ok(inside(mapped(r,p),[0,0,600,800]))});
+test('all four page corners stay inside with distinct copy',()=>{const v=[0,0,600,800];for(const r of [[0,0,40,40],[560,0,600,40],[0,760,40,800],[560,760,600,800]]){const q=mapped(r,place([r],v,null,[r]));assert.ok(inside(q,v));assert.ok(!near(q,r))}});
+test('group offset avoids matching any occupied member and preserves relative geometry',()=>{const a=[100,100,120,120],b=[200,200,240,240],v=[0,0,600,800];const p1=place([a,b],v,null,[a,b]);const pa=mapped(a,p1),pb=mapped(b,p1);const p2=place([a,b],v,null,[a,b,pa,pb]);assert.notEqual(p2.tx,p1.tx);const qa=mapped(a,p2),qb=mapped(b,p2);assert.equal(qb[0]-qa[0],b[0]-a[0]);assert.equal(qb[1]-qa[1],b[1]-a[1])});
+test('rotated visual down-right transformed to PDF axes',()=>{const r=[200,200,220,220],v=[0,0,600,800];for(const [rotation,expected]of [[0,[16,-16]],[90,[16,16]],[180,[-16,16]],[270,[-16,-16]]]){const vp={scale:2,convertToPdfPoint:(x,y)=>({0:[x/2,-y/2],90:[y/2,x/2],180:[-x/2,y/2],270:[-y/2,-x/2]}[rotation])};const p=place([r],v,vp);assert.equal(p.tx,expected[0]);assert.equal(p.ty,expected[1])}});
+test('smaller page fit and nonzero origin preserve group size ratio',()=>{const r=[100,100,400,200],v=[20,40,170,200];const p=place([r],v,null,[]),q=mapped(r,p);assert.equal(p.f,.5);assert.ok(inside(q,v));assert.equal(q[2]-q[0],150);assert.equal(q[3]-q[1],50)});
+test('degenerate dot and horizontal/vertical line remain valid',()=>{const v=[0,0,600,800];for(const r of [[30,30,30,30],[30,30,100,30],[30,30,30,100]]){const p=place([r],v,null,[r]);const q=mapped(r,p);assert.ok(inside(q,v));assert.equal(q[2]-q[0],r[2]-r[0]);assert.equal(q[3]-q[1],r[3]-r[1]);assert.ok(!near(q,r))}});
+test('full-page object can still paste at only legal offset',()=>{const v=[0,0,600,800],r=v;const p=place([r],v,null,[r]);assert.equal(p.f,1);assert.equal(p.tx,0);assert.equal(p.ty,0)});
+test('small PDF rounding drift still recognized as an occupied copy',()=>{const r=[100,100,140,140],v=[0,0,600,800],prior=[116.2,84.1,156.2,124.1];const q=mapped(r,place([r],v,null,[prior]));assert.ok(!near(q,[116,84,156,124]))});
+test('malformed coordinates and impossible bounds fail closed',()=>{for(const r of [[100,100,0,0],[0,0,NaN,10],[-1e308,0,1e308,10]])assert.throws(()=>place([r]));assert.throws(()=>place([[0,0,1,1]],[0,0,0,1]))});
+test('input data and occupied rectangles not mutated',()=>{const r=[10,20,30,40],q=[40,20,60,40],before=JSON.stringify([r,q]);place([r],[0,0,100,100],null,[q]);assert.equal(JSON.stringify([r,q]),before)});
+console.log('TOTAL '+count+' pass 0 fail');

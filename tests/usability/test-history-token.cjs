@@ -1,0 +1,33 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict')
+const s=fs.readFileSync('web/feder.js','utf8')
+const a=s.indexOf('let panelAnchor=null,panelKeyAction=null,pendingHistory=null'),b=s.indexOf('function pop(id,html)',a)
+const c=s.indexOf('function historyPanel(list,request){'),d=s.indexOf(" pop('history'",c)
+assert(a>=0&&b>a&&c>b&&d>c)
+const code=s.slice(a,b)+s.slice(c,d)+"accepted.push(list)\n}"
+function scenario(tagged,steps){
+ const sent=[],accepted=[],app={pdfDocument:{id:1}},ctx=vm.createContext({FEDER_HISTORY_TOKENS:tagged,sent,accepted,app,send:x=>sent.push(x)})
+ vm.runInContext(code,ctx)
+ const run=x=>vm.runInContext(x,ctx)
+ steps({sent,accepted,app,run})
+}
+scenario(true,({sent,accepted,run})=>{
+ run('requestHistory()');assert.deepEqual(sent,['history:1'])
+ run("historyPanel(['first'],'1')");assert.deepEqual(Array.from(accepted[0]),['first'])
+ run('requestHistory();cancelHistory();requestHistory()')
+ assert.deepEqual(sent,['history:1','history:2','history:3'])
+ run("historyPanel(['late'],'2')");assert.equal(accepted.length,1)
+ run("historyPanel(['fresh'],'3')");assert.deepEqual(Array.from(accepted[1]),['fresh'])
+ run('requestHistory()');run("app.pdfDocument={id:2};historyPanel(['wrong document'],'4')");assert.equal(accepted.length,2)
+})
+scenario(false,({sent,accepted,run})=>{
+ run('requestHistory()');assert.deepEqual(sent,['history'])
+ run("historyPanel(['first'])");assert.deepEqual(Array.from(accepted[0]),['first'])
+ run('requestHistory();cancelHistory();requestHistory()');assert.deepEqual(sent,['history','history'])
+ run("historyPanel(['same doc'])");assert.deepEqual(Array.from(accepted[1]),['same doc'])
+ run('requestHistory();cancelHistory();app.pdfDocument={id:2};requestHistory()')
+ assert.deepEqual(sent,['history','history','history'])
+ run("historyPanel(['old doc'])");assert.deepEqual(sent,['history','history','history','history']);assert.equal(accepted.length,2)
+ run("historyPanel(['new doc'])");assert.deepEqual(Array.from(accepted[2]),['new doc'])
+ run('requestHistory();cancelHistory()');run("historyPanel(['cancelled'])");assert.equal(accepted.length,3)
+})
+console.log('PASS native-capability tagged first response, cancel/reopen stale token, wrong document; legacy untagged first response, same-doc reopen, deferred new-document request, canceled reply (source logic only)')
