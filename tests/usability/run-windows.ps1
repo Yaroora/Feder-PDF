@@ -11,7 +11,7 @@ $fixtures=Join-Path $root 'fixtures'; New-Item -ItemType Directory -Path $fixtur
 foreach($f in @('make-selection-ux-fixture-5111.cjs','make-text-shape-fixture.cjs','make-tool-through-fixture.cjs','make-ux-mode-fixture.cjs')){
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $fixtures
 }
-foreach($f in @('make-two-blank-pages.cjs','make-zoom-annotation-fixture.cjs','make-anchor-fixture.cjs')){
+foreach($f in @('make-two-blank-pages.cjs','make-zoom-annotation-fixture.cjs','make-anchor-fixture.cjs','make-search-1000.cjs')){
  Copy-Item -LiteralPath (Join-Path $repo "tests/performance/$f") -Destination $fixtures
 }
 foreach($f in @('make-group-fixture.cjs','make-render-async-fixture.cjs')){
@@ -100,9 +100,17 @@ $cases=@(
  @{Task='restoreowner5112';File=$null;Summary='RESTORE OWNER TOTAL'},
  @{Task='localelabels5112';File=$null;Summary='LOCALE LABELS TOTAL'},
  @{Task='sharedusage5112';File=$null;Summary='SHARED USAGE TOTAL'},
+ @{Task='transportmap5112';File='anchor-fixture-3.pdf';Summary='TRANSPORT MAP TOTAL';Folder='qa-transport-integrated';PerfScript='transport-page-map-native.js'},
+ @{Task='searchpriority5112';File='search-1000.pdf';Summary='SEARCH PRIORITY TOTAL';Folder='qa-search-integrated';PerfScript='search-priority-native.js'},
+ @{Task='historyclock5112';File=$null;Summary='HISTORY CLOCK TOTAL'},
+ @{Task='savebytes5112';File=$null;Summary='SAVE BYTES TOTAL'},
+ @{Task='skippref5112';File=$null;Summary='SKIP PREF TOTAL'},
+ @{Task='nativepromptaccess5112';File=$null;Summary='NATIVE PROMPT ACCESS TOTAL'},
+ @{Task='dialogsource5112';File=$null;Summary='DIALOG SOURCE TOTAL'},
+ @{Task='passwordownerprobe5112';File=$null;Summary='PASSWORD OWNER PROBE TOTAL'},
  @{Task='saveserial5112';File='save-serialize-5112.pdf';Summary='SAVESERIAL TOTAL'}
 )
-$expected=@{sharedusage5112=9;localelabels5112=7;restoreowner5112=12;historypages5112=20;saveowner5112=8;saveerror5112=20;historyowner5112=33;sparebudget5112=22;rotatededge5112=37;unicodenfd5112=15;imeguard5112=11;crossactivation5112=15;backupread5112=9;imageidentity5112=10;layoutnoop5112=13;inkunchanged5112=12;selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=18;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6;fileticket5112=19;versionprune5112=10;languageack5112=16;updaterlease5112=11;richoverride5112=26;printcancel5112=16;rasterowner5112=14;copyall5112=9;atomicstorage5112=12;storage5111=22;storagebounty5113=24;updaterfocus5112=21;filehashcancel5112=11;thumblifecycle5112=20;previewcache5112=14;editintegrity5112=25;documentowner5112=9;reactivate5112=15;modalkeys5112=14;session5112=17;gesture5112=25;activepointer5112=8;saveserial5112=18}
+$expected=@{textshape5111=98;toolthrough5111=73;access5111=26;startup5113=32;clipboard5104=20;language5106=9;updatelifecycle5108=15;dialogs5107=45;passwordownerprobe5112=3;dialogsource5112=17;nativepromptaccess5112=12;skippref5112=12;savebytes5112=11;historyclock5112=8;searchpriority5112=11;transportmap5112=16;sharedusage5112=9;localelabels5112=7;restoreowner5112=12;historypages5112=20;saveowner5112=8;saveerror5112=20;historyowner5112=33;sparebudget5112=22;rotatededge5112=37;unicodenfd5112=15;imeguard5112=11;crossactivation5112=15;backupread5112=9;imageidentity5112=10;layoutnoop5112=13;inkunchanged5112=12;selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=18;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6;fileticket5112=19;versionprune5112=10;languageack5112=16;updaterlease5112=11;richoverride5112=26;printcancel5112=16;rasterowner5112=14;copyall5112=9;atomicstorage5112=12;storage5111=22;storagebounty5113=24;updaterfocus5112=21;filehashcancel5112=11;thumblifecycle5112=20;previewcache5112=14;editintegrity5112=25;documentowner5112=9;reactivate5112=15;modalkeys5112=14;session5112=17;gesture5112=25;activepointer5112=8;saveserial5112=18}
 if($OnlyTasks.Count){$unknown=@($OnlyTasks|Where-Object {$_ -notin $cases.Task});if($unknown.Count){throw "Unknown test tasks $unknown"};$cases=@($cases|Where-Object {$_.Task -in $OnlyTasks})}
 $results=@()
 foreach($case in $cases){
@@ -111,6 +119,7 @@ foreach($case in $cases){
  Set-Content -LiteralPath (Join-Path $q 'step32') -Value $name -Encoding ascii
  if($case.Script){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $case.Script) -Destination $q}
  if($case.MalformedPalette){Set-Content -LiteralPath (Join-Path $q 'zoom-preload.js') -Encoding utf8 -Value "try{localStorage.federPens='{'}catch{}"}
+ if($name -eq 'searchpriority5112'){New-Item -ItemType File -Path (Join-Path $q 'require-fast-search') | Out-Null}
  if($case.PerfScript){Copy-Item -LiteralPath (Join-Path $repo "tests/performance/$($case.PerfScript)") -Destination $q}
  if($case.ExtraFile){Copy-Item -LiteralPath (Join-Path $fixtures $case.ExtraFile) -Destination $q}
  if($case.SpareBudget){

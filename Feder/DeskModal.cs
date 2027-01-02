@@ -49,7 +49,7 @@ partial class Desk {
             var preparing=t.Run("window.federModal?.prepare?.("+JsonSerializer.Serialize(request.Id)+")===true");
             if(await Task.WhenAny(preparing,request.RendererFailure.Task)!=preparing){_=ObserveModalTask(preparing);return DialogResult.Cancel;}
             await preparing;
-            if(request.RendererFailure.Task.IsCompleted||modal!=request||IsDisposed||active!=t)return DialogResult.Cancel;
+            if(request.RendererFailure.Task.IsCompleted||modal!=request||IsDisposed||active!=t||request.Completion.Task.IsCompleted)return DialogResult.Cancel;
             strip.Enabled=false;
             var opening=t.Run("window.federModal?.open("+JsonSerializer.Serialize(model)+")===true");
             if(await Task.WhenAny(opening,request.RendererFailure.Task)!=opening){_=ObserveModalTask(opening);return DialogResult.Cancel;}

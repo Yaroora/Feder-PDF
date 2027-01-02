@@ -275,6 +275,10 @@ import patchSidebarResizeObserver
 patchSidebarResizeObserver.apply()
 import patch5112historyowner
 patch5112historyowner.apply()
+import patchTransportPageMap
+patchTransportPageMap.apply()
+import patchSearch3Priority
+patchSearch3Priority.apply()
 # Deterministic entry order, timestamps and permissions; never overwrite the
 # last valid bundle with a partial ZIP if compression or validation fails.
 notices={'LICENSE':'LICENSE-PDFJS.txt','LICENSE-Feder-MIT.txt':'LICENSE',

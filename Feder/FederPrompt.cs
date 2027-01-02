@@ -161,6 +161,9 @@ internal sealed class FederPrompt : Form {
         int bodyHeight=HeightFor(body,w,dpi);
         bool overflow=bodyHeight>availableBody;
         body.Visible=!overflow;longBody.Visible=overflow;
+        // Long readonly messages must be reachable by keyboard for scrolling
+        // or selecting recovery details; a short ordinary label is skipped.
+        longBody.TabStop=overflow;
         if(overflow){longBody.SetBounds(margin,y,w,availableBody);y=longBody.Bottom+gap;}
         else{body.SetBounds(margin,y,w,bodyHeight);y=body.Bottom+gap;}
         if(hasInput){input.SetBounds(margin,y,w,Dip(28,dpi));y=input.Bottom+gap;}

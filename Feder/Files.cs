@@ -88,7 +88,7 @@ partial class FederWindow{
     }
     static bool IsGeneratedVersionName(string name)=>name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)&&
         DateTime.TryParseExact(Path.GetFileNameWithoutExtension(name),"yyyy-MM-dd HH-mm-ss-fff",CultureInfo.InvariantCulture,DateTimeStyles.None,out _);
-    void TrimVersions(string versions){
+    void TrimVersions(string versions,string? protectedBackup=null){
         var limits=GetLimits();
         // A corrupt preference, unknown PDF or redirected directory must not
         // expand automatic deletion beyond recognized app-created versions.
@@ -98,7 +98,10 @@ partial class FederWindow{
         if(!string.Equals(Path.GetDirectoryName(versions),Path.GetFullPath(Path.Combine(root,"Versionen")),StringComparison.OrdinalIgnoreCase)||
             key.Length!=64||!key.All(Uri.IsHexDigit)||!AppCleanup.SafePath(versions,true))return;
         long sum=0;int n=0;
-        foreach(var file in new DirectoryInfo(versions).GetFiles("*.pdf").OrderByDescending(f=>f.Name)){
+        // Wall-clock rollback can make the freshly verified preimage sort
+        // older than previous names. It is the actual latest backup and must
+        // count first under the unchanged retention limits.
+        foreach(var file in new DirectoryInfo(versions).GetFiles("*.pdf").OrderByDescending(f=>string.Equals(f.FullName,protectedBackup,StringComparison.OrdinalIgnoreCase)).ThenByDescending(f=>f.Name)){
             if(!IsGeneratedVersionName(file.Name)||!AppCleanup.SafePath(file.FullName,false))continue;
             sum+=file.Length;n++;
             if(n>1&&(n>limits[0]||sum>limits[1]*1048576L)){

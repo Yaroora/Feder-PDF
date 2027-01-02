@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: {dotnet-version: '8.0.x'}
       - uses: actions/setup-node@v4
-        with: {node-version: '22'}
+        with: {node-version: '24'}
       - name: Rebuild runtime from tracked sources
         shell: pwsh
         run: |
@@ -91,6 +91,16 @@ jobs:
           if($LASTEXITCODE){throw 'stage5b regression failed'}
           node tests/usability/test-locale-labels-5112.mjs
           if($LASTEXITCODE){throw 'stage5b regression failed'}
+          node tests/performance/transport-page-map.test.cjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'stage6a source regression failed'}
+          node tests/performance/transport-page-map-worker.test.mjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'stage6a source regression failed'}
+          node tests/performance/search-3-priority.test.cjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'stage6a source regression failed'}
+          node tests/performance/search-3-real-worker.test.mjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'stage6a source regression failed'}
+          node tests/cleanup/save-bytes-lifetime.test.mjs
+          if($LASTEXITCODE){throw 'stage6a source regression failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
@@ -112,7 +122,7 @@ jobs:
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-critical -OnlyTasks atomicstorage5112,storage5111,storagebounty5113,textshape5111,session5112
       - name: New focused cleanup gates
         shell: pwsh
-        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-stage5 -OnlyTasks imeguard5112,unicodenfd5112,inkunchanged5112,layoutnoop5112,imageidentity5112,backupread5112,crossactivation5112,rotatededge5112,sparebudget5112,historyowner5112,saveerror5112,saveowner5112,historypages5112,restoreowner5112,localelabels5112,sharedusage5112,gesture5112,modalkeys5112,reactivate5112
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-stage5 -OnlyTasks imeguard5112,unicodenfd5112,inkunchanged5112,layoutnoop5112,imageidentity5112,backupread5112,crossactivation5112,rotatededge5112,sparebudget5112,historyowner5112,saveerror5112,saveowner5112,historypages5112,restoreowner5112,localelabels5112,sharedusage5112,gesture5112,modalkeys5112,reactivate5112,transportmap5112,searchpriority5112,historyclock5112,savebytes5112,skippref5112,nativepromptaccess5112,dialogsource5112,passwordownerprobe5112
       - name: Serial native WebView2 regressions
         shell: pwsh
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-clean-run
@@ -127,6 +137,8 @@ jobs:
             qa-stage5/summary.json
             qa-stage5/**/rotated-edge-results.json
             qa-stage5/**/spare-budget-results.json
+            qa-stage5/**/transport-map-results.json
+            qa-stage5/**/search-priority-results.json
             qa-clean-run/**/qa32.log
             qa-clean-run/**/summary.json
             qa-clean-run/**/anchor-results.json

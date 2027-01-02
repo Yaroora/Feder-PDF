@@ -548,6 +548,8 @@ async function save(close=false,copy=false,live=false){
  }catch(e){fail(e.message,sourceDoc)}
 }
 window.federSave=save
+// Only the isolated native TEST host advertises this numeric lifetime probe.
+if(globalThis.FEDER_TEST_SAVE_JOB===true)window.federSaveJobState=()=>job?{ticket:job.ticket,endSent:!!job.endSent,rebase:job.rebase,hasBytes:job.bytes!=null,bytes:job.bytes?.byteLength??0}:null
 $('write').onclick=()=>{if(app.pdfDocument&&!cutting){manualSave=true;manualSaveDoc=app.pdfDocument}save()}
 chrome.webview.addEventListener('message',async({data:m})=>{
  try{
@@ -581,7 +583,13 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   const prefix='save:'+job.ticket+':'
   const b=job.bytes.subarray(job.offset,job.offset+524288)
   job.offset+=b.length
-  if(!b.length){job.endSent=true;send(prefix+'end');awaitSaveReceipt(job)}
+  if(!b.length){
+   job.endSent=true
+   // The native receiver has every byte. Terminal retry only repeats end,
+   // never data. Keep the serialized buffer only for a same-file rebase.
+   if(!job.rebase)job.bytes=null
+   send(prefix+'end');awaitSaveReceipt(job)
+  }
   else if(b.toBase64)send(prefix+'data:'+b.toBase64())
   else{
    let raw=''

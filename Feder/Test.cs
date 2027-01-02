@@ -116,6 +116,9 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
      Log("100 toggles "+sw.Elapsed.TotalMilliseconds);
      strip.Toggle(g);await Task.Delay(60);Bar("mid33");await Task.Delay(200);Bar("fold32");
      MaximizeOrRestore();Log(WindowState+" "+Bounds);MaximizeOrRestore();Log(WindowState+" "+Bounds);
+   }else if(task=="skippref5112"){TestSkipPreference5112();
+   }else if(task=="nativepromptaccess5112"){await TestNativePromptAccess5112();
+   }else if(task=="dialogsource5112"){await TestDialogSource5112();
    }else if(task=="shellclean5112"){await TestShellClean5112();
    }else if(task=="languageack5112"){await TestLanguageAck5112();
    }else if(task=="updaterlease5112"){await TestUpdaterLease5112();
@@ -178,6 +181,12 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="historypages5112"){await TestHistoryPages5112();
    }else if(task=="restoreowner5112"){await TestRestoreOwner5112();
    }else if(task=="sharedusage5112"){await TestSharedUsage5112();
+   }else if(task=="transportmap5112"){await TestTransportMap5112();
+   }else if(task=="searchpriority5112"){await TestSearchPriority5112();
+   }else if(task=="historyclock5112"){await TestHistoryClock5112();
+   }else if(task=="savebytes5112"){await TestSaveBytes5112();
+   }else if(task=="passwordownerprobe5112"){await TestPasswordOwner5112(true);
+   }else if(task=="passwordowner5112"){await TestPasswordOwner5112();
    }else if(task=="atomicstorage5112"){await TestAtomicStorage5112();
    }else if(task=="fileticket5112"){await TestFileTicket5112();
    }else if(task=="versionprune5112"){await active!.TestVersionPrune5112();

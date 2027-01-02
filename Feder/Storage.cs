@@ -51,6 +51,7 @@ partial class FederWindow {
     Func<Task>? holdBeforeCommit,holdBeforeRestoreValidation,holdBeforeRestoreApprovalHash;
     Action? beforeFinalReplaceCheck,afterFinalReplaceCheck;
     Action<string>? afterBackupCopy;
+    Func<DateTime>? backupClock;
     Func<string,bool>? suppressTestReply;
     Func<Task>? holdBeforeFileHash;
     Func<Stream,Stream>? fileHashStreamWrapper;
@@ -382,6 +383,22 @@ partial class FederWindow {
         if(failure!=null)Reply(new{action="restore-error",ticket,message=failure});
         else if(restored&&!IsDisposed)desk.BeginInvoke(new Action(()=>desk.Reload(this)));
     }
+    string NextBackupPath(string versions){
+        DateTime when=
+#if TEST
+            backupClock?.Invoke()??
+#endif
+            DateTime.Now;
+        // Called under this document's existing write gate. Keep the legacy
+        // timestamp shape and skip occupied names rather than overwrite any
+        // existing version when two successful saves share a clock tick.
+        for(int attempt=0;attempt<1024;attempt++){
+            var path=Path.Combine(versions,when.ToString("yyyy-MM-dd HH-mm-ss-fff",System.Globalization.CultureInfo.InvariantCulture)+".pdf");
+            if(!File.Exists(path)&&!Directory.Exists(path))return path;
+            when=when.AddMilliseconds(1);
+        }
+        throw new IOException(FederLocale.T("Versionskonflikt. Bitte eine Kopie speichern."));
+    }
     string Commit(WriteOperation op,string? validatedHash=null){
         var staged=op.Staged;
         // Keep one staged file handle across header/footer and fingerprint
@@ -405,7 +422,7 @@ partial class FederWindow {
             if(Hash(op.Path)!=op.Baseline)throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
             File.Delete(staged);return next;
         }
-        var bak=Path.Combine(op.Versions,DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".pdf");
+        var bak=NextBackupPath(op.Versions);
         var backupPart=bak+"."+Guid.NewGuid().ToString("N")+".part";
         try{
             // Verify the exact copied bytes, not a separate prior read of the
@@ -478,7 +495,7 @@ partial class FederWindow {
             } catch { }
             throw;
         }
-        try{TrimVersions(op.Versions);}catch{}
+        try{TrimVersions(op.Versions,bak);}catch{}
         return next;
     }
     internal static void RemoveApp(){
