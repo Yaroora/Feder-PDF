@@ -263,6 +263,18 @@ import patch5112docowner
 patch5112docowner.apply()
 import patch5112saveserialize
 patch5112saveserialize.apply()
+import patch5112unicodenfd
+patch5112unicodenfd.apply()
+import patch5112inkunchanged
+patch5112inkunchanged.apply()
+import patch5112layoutnoop
+patch5112layoutnoop.apply()
+import patch5112imageidentity
+patch5112imageidentity.apply()
+import patchSidebarResizeObserver
+patchSidebarResizeObserver.apply()
+import patch5112historyowner
+patch5112historyowner.apply()
 # Deterministic entry order, timestamps and permissions; never overwrite the
 # last valid bundle with a partial ZIP if compression or validation fails.
 notices={'LICENSE':'LICENSE-PDFJS.txt','LICENSE-Feder-MIT.txt':'LICENSE',

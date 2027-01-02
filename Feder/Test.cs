@@ -164,6 +164,15 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="workload5112"){await TestWorkload5112();
    }else if(task=="filehashcancel5112"){await TestFileHashCancel5112();
    }else if(task=="session5112"){await TestSession5112();
+   }else if(task=="inkunchanged5112"){await TestInkUnchanged5112();
+   }else if(task=="layoutnoop5112"){await TestLayoutNoop5112();
+   }else if(task=="imageidentity5112"){await TestImageIdentity5112();
+   }else if(task=="backupread5112"){await TestBackupRead5112();
+   }else if(task=="imeguard5112"){await TestImeGuard5112();
+   }else if(task=="unicodenfd5112"){await TestUnicodeNfd5112();
+   }else if(task=="rotatededge5112"){await TestRotatedEdge5112();
+   }else if(task=="sparebudget5112"){await TestSpareBudget5112();
+   }else if(task=="historyowner5112"){await TestHistoryOwner5112();
    }else if(task=="atomicstorage5112"){await TestAtomicStorage5112();
    }else if(task=="fileticket5112"){await TestFileTicket5112();
    }else if(task=="versionprune5112"){await active!.TestVersionPrune5112();
@@ -173,6 +182,7 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="arrows5110"){await TestArrows5110();
    }else if(task=="perf5110"){await TestPerf5110();
    }else if(task=="focus5109"){await TestFocus5109();
+   }else if(task=="crossactivation5112"){await TestCrossActivation5112();
    }else if(task=="updaterfocus5112"){await TestUpdaterFocus5112();
    }else if(task=="inlineui5108"){await TestIntegratedUi5108();
     }else if(task=="updaterlease5112"){await TestUpdaterLease5112();

@@ -1,0 +1,27 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #isKeyboardResizing = false;\n  #resizeObserver;\n  #prevX = 0;",
+    "new": "  #isKeyboardResizing = false;\n  #resizeObserver;\n  #resizeFrame = null;\n  #pendingResizeWidth = null;\n  #appliedResizeWidth = null;\n  #prevX = NaN;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    }]) => {\n      if (!isNaN(this.#prevX)) {\n        this.#prevX += this.#coefficient * (inlineSize - this.#width);\n      }\n      this.#setWidth(inlineSize);\n    });\n    this.#resizeObserver.observe(sidebar);",
+    "new": "    }]) => {\n      this.#measureWidth(inlineSize);\n    });\n    this.#resizeObserver.observe(sidebar);"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    const cancelResize = () => {\n      this.#resizeTimeout = null;\n      this._sidebar.classList.remove(\"resizing\");",
+    "new": "    const cancelResize = () => {\n      this.#resizeTimeout = null;\n      // Pointer-up or keyboard settlement is outside ResizeObserver delivery:\n      // flush the actual final width before the app computes its resize/preset.\n      if (!this._sidebar.hidden) this.#measureWidth(this._sidebar.getBoundingClientRect().width);\n      this.#flushResize();\n      this._sidebar.classList.remove(\"resizing\");"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #setWidth(newWidth) {\n    this.#width = newWidth;\n    this.#resizer.ariaValueNow = Math.round(newWidth);\n    if (this.#isResizerOnTheLeft) {\n      this._sidebar.parentElement.style.insetInlineStart = `${(this.#initialWidth - newWidth).toFixed(3)}px`;\n    }\n    this.onResizing(newWidth);\n  }",
+    "new": "  #measureWidth(newWidth) {\n    if (!Number.isFinite(newWidth) || newWidth <= 0) return;\n    if (!isNaN(this.#prevX)) this.#prevX += this.#coefficient * (newWidth - this.#width);\n    this.#width = newWidth; // Pointer/keyboard math sees the measured width immediately.\n    this.#pendingResizeWidth = newWidth;\n    if (this.#resizeFrame === null) {\n      this.#resizeFrame = requestAnimationFrame(() => this.#flushResize());\n    }\n  }\n  #flushResize() {\n    if (this.#resizeFrame !== null) cancelAnimationFrame(this.#resizeFrame);\n    this.#resizeFrame = null;\n    const newWidth = this.#pendingResizeWidth;\n    this.#pendingResizeWidth = null;\n    if (newWidth === null || this._sidebar.hidden || newWidth === this.#appliedResizeWidth) return;\n    this.#appliedResizeWidth = newWidth;\n    this.#resizer.ariaValueNow = Math.round(newWidth);\n    // These writes can resize the observed sidebar or another viewer ancestor.\n    // Never perform them synchronously from ResizeObserver delivery.\n    if (this.#isResizerOnTheLeft) {\n      this._sidebar.parentElement.style.insetInlineStart = `${(this.#initialWidth - newWidth).toFixed(3)}px`;\n    }\n    this.onResizing(newWidth);\n  }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  destroy() {\n    this.#resizeObserver?.disconnect();\n    this.#resizeObserver = null;\n  }\n}\n\n;// ./web/comment_manager.js",
+    "new": "  destroy() {\n    if (this.#resizeFrame !== null) cancelAnimationFrame(this.#resizeFrame);\n    this.#resizeFrame = this.#pendingResizeWidth = null;\n    this.#resizeObserver?.disconnect();\n    this.#resizeObserver = null;\n  }\n}\n\n;// ./web/comment_manager.js"
+  }
+]

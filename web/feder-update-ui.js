@@ -72,7 +72,10 @@ const string = value => typeof value === 'string' ? value : '';
 const usableFocus = el => !!el?.isConnected && !el.disabled && !el.closest('[hidden],[inert]') && el.getClientRects().length > 0 && typeof el.focus === 'function';
 shell.addEventListener('focusin', event => {
   const previous = event.relatedTarget;
-  if (previous && !shell.contains(previous) && previous !== document.body && previous !== document.documentElement) returnFocus = previous;
+  // Closing a transient modal can restore focus here from a discarded modal
+  // button. Keep the actual previous viewer control instead of replacing it.
+  if (usableFocus(previous) && !shell.contains(previous) && previous !== document.body &&
+      previous !== document.documentElement && !previous.closest('dialog')) returnFocus = previous;
 });
 function captureFocus() {
   const element = document.activeElement;
@@ -254,6 +257,11 @@ indicator.addEventListener('click', () => {
 });
 // A focused updater control must never run PDF editing shortcuts. The card
 // remains non-modal: keys elsewhere still reach the viewer normally.
+window.addEventListener('federactivation', event => {
+  if (event.detail?.key !== activationKey) return;
+  if (event.detail.release) activationKey = null;
+  event.preventDefault();
+});
 window.addEventListener('keydown', event => {
   if (!shell.contains(event.target)) {
     // A held activation key may outlive the control it hid. Never repeat it

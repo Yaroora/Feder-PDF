@@ -21,6 +21,7 @@ internal sealed partial class FederWindow : UserControl {
     internal bool Started=>started;
     internal bool StartupFailed=>startupFailed;
     internal bool RendererExited=>rendererExited;
+    internal bool CanReleaseWarmSpare=>ready&&!IsDisposed&&!startupFailed&&!rendererExited&&!Visible&&FilePath==null&&Group==null&&current==null&&baseline==null&&!Changed&&!picking&&!writing&&saving==0;
     static Task<CoreWebView2Environment>? sharedEnv;
     static Task<string>? sharedAssets;
     internal void Attach(string? path,string? pos){
@@ -32,7 +33,7 @@ internal sealed partial class FederWindow : UserControl {
         MemoryTarget(!Visible);
         ready=true;desk.PublishUpdateUi(this);PublishLanguageChoice();
         if(FilePath!=null)OpenBlank(FilePath);
-        if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);
+        if(desk.tabs.Contains(this))desk.Prepare();else desk.RecheckReadySpare(this);desk.ScheduleProgramCleanup(this);
     }
     #if TEST
     readonly string root=Path.Combine(Environment.CurrentDirectory,"test-state");

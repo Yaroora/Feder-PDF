@@ -124,6 +124,22 @@
     return active && active.id === id ? finish(active, null, false) : false;
   }
   // Window-level viewer shortcuts must not act on documents through a modal.
+  // These modules install capture listeners in modal/updater/toolbar order.
+  // Report matching activation keys to all owners before a modal can stop
+  // propagation. A release clears every matching guard; a held key (even a
+  // synthetic non-repeat) cannot activate a different control or new dialog.
+  function shareActivation(event, release) {
+    if (!['Enter',' ','Escape'].includes(event.key)) return;
+    const signal = new CustomEvent('federactivation', {detail:{key:event.key,release},cancelable:true});
+    if (!window.dispatchEvent(signal)) {event.preventDefault();event.stopImmediatePropagation();}
+  }
+  window.addEventListener('federactivation', event => {
+    if (event.detail?.key !== activationKey) return;
+    if (event.detail.release) activationKey = null;
+    event.preventDefault();
+  });
+  window.addEventListener('keydown', event => shareActivation(event,false), true);
+  window.addEventListener('keyup', event => shareActivation(event,true), true);
   window.addEventListener('keydown', event => {
     if (!active || !active.dialog.open) {
       // A held confirmation key must not activate the newly restored viewer

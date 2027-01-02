@@ -1,0 +1,22 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "    overwriteIfSameType = false,\n    keepUndo = false\n  })",
+    "new": "    overwriteIfSameType = false,\n    keepUndo = false,\n    overwriteOwner = null\n  })"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    const save = {\n      cmd,\n      undo,\n      post,\n      type\n    };",
+    "new": "    const save = {\n      cmd,\n      undo,\n      post,\n      type,\n      overwriteOwner\n    };"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    if (overwriteIfSameType && this.#commands[this.#position].type === type) {",
+    "new": "    // Coalesce a continuous adjustment only on the same editor and only\n    // at the current history tip. A new action after undo starts a branch.\n    if (overwriteIfSameType && overwriteOwner !== null &&\n        this.#position === this.#commands.length - 1 &&\n        this.#commands[this.#position].type === type &&\n        this.#commands[this.#position].overwriteOwner === overwriteOwner) {"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  addCommands(params) {\n    this._uiManager.addCommands(params);\n  }\n  get currentLayer()",
+    "new": "  addCommands(params) {\n    this._uiManager.addCommands(params.overwriteIfSameType\n      ? {...params, overwriteOwner: this} : params);\n  }\n  get currentLayer()"
+  }
+]

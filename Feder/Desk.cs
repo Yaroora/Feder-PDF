@@ -16,10 +16,36 @@ internal sealed partial class Desk:Form {
     static readonly string channel=instance+"."+Process.GetCurrentProcess().SessionId;
     record Slot(string? File,string? View,TabGroup? Group=null);
     FederWindow? spare;
+#if TEST
+    Func<SpareMemorySnapshot?>? spareMemoryOverride;
+#endif
+    SpareMemorySnapshot? ReadSpareMemory(){
+#if TEST
+        if(spareMemoryOverride!=null)return spareMemoryOverride();
+#endif
+        return SpareMemoryBudget.Read();
+    }
     internal void Prepare(){
-        if(spare!=null||exiting||IsDisposed||!IsHandleCreated)return;
+        if(exiting||IsDisposed||!IsHandleCreated)return;
+        var decision=SpareMemoryBudget.Decide(ReadSpareMemory());
+        if(decision==SpareMemoryDecision.Release){
+            // Only the fully initialized, unattached speculative blank may be
+            // disposed. Never close a real tab (including edited/hidden PDFs),
+            // and never interrupt an in-flight WebView initialization.
+            if(spare is FederWindow warm&&warm.CanReleaseWarmSpare&&warm!=active&&!tabs.Contains(warm)){
+                spare=null;host.Controls.Remove(warm);warm.Dispose();
+            }
+            return;
+        }
+        if(spare!=null||decision!=SpareMemoryDecision.Warm)return;
         spare=new FederWindow(this,null){Visible=false};
         host.Controls.Add(spare);spare.Wake();
+    }
+    internal void RecheckReadySpare(FederWindow t){
+        if(spare!=t||exiting||IsDisposed||!IsHandleCreated)return;
+        // Pressure may have risen while the spare initialized. Dispose only
+        // after its current WebView ready callback has returned, if still warm.
+        BeginInvoke(new Action(()=>{if(spare==t)Prepare();}));
     }
     internal bool DiscardFailedSpare(FederWindow t){
         if(spare!=t)return false;
@@ -125,6 +151,9 @@ internal sealed partial class Desk:Form {
 
         strip=new Strip(this){Dock=DockStyle.Top};
         Controls.Add(host);Controls.Add(strip);
+        // Re-evaluate an existing ready spare when the user returns to Feder.
+        // Activation never creates a speculative renderer or polls in the background.
+        Activated+=(_,_)=>{if(spare?.CanReleaseWarmSpare==true)Prepare();};
         // A same-tab reselect normally only returns keyboard focus. After the
         // whole window was hidden, minimized or inactive, preserve the renderer
         // refresh that an explicit reselect has always requested.

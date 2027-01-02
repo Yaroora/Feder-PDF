@@ -65,6 +65,24 @@ jobs:
           if($LASTEXITCODE){throw 'active pointer release failed'}
           node tests/cleanup/test-save-serialize-5112.cjs baseline-pdf.mjs build/pdf.mjs
           if($LASTEXITCODE){throw 'save serialization failed'}
+          node tests/cleanup/history-owner.test.mjs
+          if($LASTEXITCODE){throw 'history owner failed'}
+          node tests/cleanup/ime-save-guard.test.mjs
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/cleanup/unicode-nfd-worker.test.mjs
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/cleanup/test-ink-unchanged-5112.cjs baseline-pdf.mjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/cleanup/test-layout-noop-5112.cjs baseline-pdf.mjs build/pdf.mjs baseline-viewer.mjs web/viewer.mjs
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/cleanup/test-image-identity-5112.cjs baseline-pdf.mjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/performance/rotated-edge-style.test.cjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/performance/sidebar-resize-observer.test.cjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/usability/test-cross-keyguard-5112.cjs
+          if($LASTEXITCODE){throw 'stage5 source regression failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
@@ -84,6 +102,9 @@ jobs:
       - name: Critical ordinary save and storage gate
         shell: pwsh
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-critical -OnlyTasks atomicstorage5112,storage5111,storagebounty5113,textshape5111,session5112
+      - name: New focused cleanup gates
+        shell: pwsh
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-stage5 -OnlyTasks imeguard5112,unicodenfd5112,inkunchanged5112,layoutnoop5112,imageidentity5112,backupread5112,crossactivation5112,rotatededge5112,sparebudget5112,historyowner5112
       - name: Serial native WebView2 regressions
         shell: pwsh
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-clean-run
@@ -94,6 +115,10 @@ jobs:
           path: |
             qa-critical/**/qa32.log
             qa-critical/summary.json
+            qa-stage5/**/qa32.log
+            qa-stage5/summary.json
+            qa-stage5/**/rotated-edge-results.json
+            qa-stage5/**/spare-budget-results.json
             qa-clean-run/**/qa32.log
             qa-clean-run/**/summary.json
             qa-clean-run/**/anchor-results.json

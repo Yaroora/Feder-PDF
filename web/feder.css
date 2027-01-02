@@ -288,14 +288,13 @@ body.federDrawingThrough .annotationEditorLayer:is(.inkEditing,.highlightEditing
  }
  #viewerContainer.rotatedFlow #viewer>.page {
   flex:none;
-  /* Only the document edges need extra room for centering. */
-  --flow-edge:calc((var(--flow-height) - var(--flow-page-height)) / 2 - 9px);
  }
+ /* Only the actual document edges consume this centering calculation. */
  #viewerContainer.rotatedFlow #viewer>.page:nth-child(1 of .page) {
-  margin-block-start:max(1px,var(--flow-edge));
+  margin-block-start:max(1px,calc((var(--flow-height) - var(--flow-page-height)) / 2 - 9px));
  }
  #viewerContainer.rotatedFlow #viewer>.page:nth-last-child(1 of .page) {
-  margin-block-end:max(0px,var(--flow-edge));
+  margin-block-end:max(0px,calc((var(--flow-height) - var(--flow-page-height)) / 2 - 9px));
  }
 }
 @media screen {

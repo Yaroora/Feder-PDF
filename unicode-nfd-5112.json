@@ -1,0 +1,12 @@
+[
+  {
+    "file": "build/pdf.worker.mjs",
+    "old": " for(const raw of value.split('\\n')){let tokens=[];for(const ch of raw){while(si<spans.length&&k>=spans[si][0])si++;const flags=spans[si]?.[1]||0;k+=ch.length;let f=await face(flags);let g=f.glyph(ch.codePointAt(0)),scale=1,rise=0;",
+    "new": " for(const raw of value.split('\\n')){let tokens=[];\n // Only canonically composable combining sequences are supported here, not\n // general grapheme shaping. Keep the original cluster in ch for ToUnicode\n // and /Contents; use its one NFC scalar solely to choose the appearance glyph.\n const marked=/\\p{Mark}/u.test(raw),clusters=marked?raw.matchAll(/\\P{Mark}\\p{Mark}*|\\p{Mark}+/gu):raw;\n for(const entry of clusters){const ch=marked?entry[0]:entry;while(si<spans.length&&k>=spans[si][0])si++;const flags=spans[si]?.[1]||0;let glyphText=ch;\n if(marked&&/\\p{Mark}/u.test(ch)){\n  const normalized=ch.normalize('NFC'),mark=Array.from(ch).find(c=>/\\p{Mark}/u.test(c));\n  const unsupported=()=>error('Zeichen U+'+mark.codePointAt(0).toString(16).toUpperCase()+' wird von der PDF-Schrift nicht unterstützt.');\n  if(Array.from(normalized).length!==1||/\\p{Mark}/u.test(normalized))throw unsupported();\n  // A composed glyph cannot represent separately styled code units. Reject\n  // that case rather than silently dropping accent formatting.\n  let ri=si;for(let pos=k+1;pos<k+ch.length;pos++){while(ri<spans.length&&pos>=spans[ri][0])ri++;if(((spans[ri]?.[1]||0)|0)!==(flags|0))throw unsupported();}\n  glyphText=normalized;\n }\n k+=ch.length;let f=await face(flags);let g=f.glyph(glyphText.codePointAt(0)),scale=1,rise=0;"
+  },
+  {
+    "file": "build/pdf.worker.mjs",
+    "old": " if(!g||g>=f.nGlyph||/\\p{Mark}|\\p{Cf}|[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff]/u.test(ch))throw error('Zeichen U+'+ch.codePointAt(0).toString(16).toUpperCase()+' wird von der PDF-Schrift nicht unterstützt.');",
+    "new": " if(!g||g>=f.nGlyph||/\\p{Mark}|\\p{Cf}|[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff]/u.test(glyphText))throw error('Zeichen U+'+glyphText.codePointAt(0).toString(16).toUpperCase()+' wird von der PDF-Schrift nicht unterstützt.');"
+  }
+]

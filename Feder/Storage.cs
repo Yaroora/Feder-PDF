@@ -46,6 +46,7 @@ partial class FederWindow {
 #if TEST
     Func<Task>? holdBeforeCommit,holdBeforeRestoreValidation;
     Action? beforeFinalReplaceCheck,afterFinalReplaceCheck;
+    Action<string>? afterBackupCopy;
     Func<string,bool>? suppressTestReply;
     Func<Task>? holdBeforeFileHash;
     Func<Stream,Stream>? fileHashStreamWrapper;
@@ -384,11 +385,33 @@ partial class FederWindow {
         stagedGuard.Position=0;
         var next=Convert.ToHexString(SHA256.HashData(stagedGuard));
         if(validatedHash!=null&&next!=validatedHash)throw new IOException(FederLocale.T("Version wurde während der Prüfung verändert."));
-        if(Hash(op.Path)!=op.Baseline)throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über „Kopie speichern“ sichern."));
-        if(next==op.Baseline){File.Delete(staged);return next;}
+        if(next==op.Baseline){
+            // Unchanged saves still verify the current original, without
+            // creating another history version.
+            if(Hash(op.Path)!=op.Baseline)throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
+            File.Delete(staged);return next;
+        }
         var bak=Path.Combine(op.Versions,DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".pdf");
-        File.Copy(op.Path,bak);
-        if(Hash(bak)!=op.Baseline)throw new IOException(FederLocale.T("Versionskonflikt. Bitte eine Kopie speichern."));
+        var backupPart=bak+"."+Guid.NewGuid().ToString("N")+".part";
+        try{
+            // Verify the exact copied bytes, not a separate prior read of the
+            // original path. One full-file SHA read is eliminated on every
+            // changed save, while final target/preimage checks stay intact.
+            File.Copy(op.Path,backupPart);
+#if TEST
+            afterBackupCopy?.Invoke(backupPart);
+#endif
+            if(Hash(backupPart)!=op.Baseline)
+                throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
+            File.Move(backupPart,bak); // publish only a verified version
+        }finally{
+            try{
+                if(File.Exists(backupPart)){
+                    File.SetAttributes(backupPart,File.GetAttributes(backupPart)&~FileAttributes.ReadOnly);
+                    File.Delete(backupPart);
+                }
+            }catch{}
+        }
         // ReplaceFile can atomically save the actual overwritten preimage on
         // the same volume. Keep this separate from the verified version copy:
         // an external atomic rename can still race a final path comparison.

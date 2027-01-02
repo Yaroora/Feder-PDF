@@ -4,6 +4,11 @@ const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[ro
 // The custom toolbar must activate on real keyboard events before PDF/document
 // handlers see them. A keyup may arrive on a popover after focus has moved.
 let fedActivationKey=null
+window.addEventListener('federactivation',event=>{
+ if(event.detail?.key!==fedActivationKey)return
+ if(event.detail.release)fedActivationKey=null
+ event.preventDefault()
+})
 window.addEventListener('keydown',e=>{
  const b=e.target.closest?.('#fed button')
  if(!b||document.activeElement!==b||b.disabled||e.defaultPrevented||e.isComposing||
@@ -318,7 +323,9 @@ function finishEdit(){
  if(ed?.isInEditMode()&&ed.div.isConnected&&!ed.isEmpty())ed.commit()
  ui()?.endCurrentEditing()
 }
-window.federDirty=(commit=true)=>{if(commit)finishEdit();return !!(dirty||app.pdfThumbnailViewer?.hasStructuralChanges()||app._mergedDocumentNeedsSaving)}
+// An IME candidate is not final text. Host close checks and Save must not
+// commit the draft until compositionend (normal focus behavior remains intact).
+window.federDirty=(commit=true)=>{if(commit&&!composingText)finishEdit();return !!(composingText||dirty||app.pdfThumbnailViewer?.hasStructuralChanges()||app._mergedDocumentNeedsSaving)}
 app.eventBus.on('pagesedited',e=>{
  if(['move','paste','delete','cut','cancelDelete'].includes(e.type)){
   rev++;status(window.federDirty(false)?'Geändert':'Gespeichert');schedule()
@@ -416,6 +423,7 @@ function drainSaveRequests(){
 async function save(close=false,copy=false,live=false){
  if(!app.pdfDocument||restorePending)return
  if(live&&autoSaveBlocked()){schedule();return}
+ if(composingText){manualSave=false;tell("Bitte die Bearbeitung zuerst abschließen.");return}
  if(batchBusy||multiDrag||textMove||textWidthDrag||objectDrag){tell("Bitte die Bearbeitung zuerst abschließen.");return}
  if(!copy&&!window.federDirty(!live)&&!busy){closing||=close===true;status('Gespeichert');savedFeedback();drainSaveRequests();return}
  closing||=close===true
@@ -1869,7 +1877,7 @@ function spot(){
  if(!l)return null
  return {page:l.pageNumber,left:l.left,top:l.top,rotation:v.pagesRotation,single:v.scrollMode===3,zoom:v.currentScaleValue}
 }
-window.federBusy=()=>!!restorePending||busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove||!!textWidthDrag
+window.federBusy=()=>!!restorePending||busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove||!!textWidthDrag||composingText
 window.federTabState=()=>({dirty:window.federDirty(),spot:spot()})
 app.eventBus.on('updateviewarea',()=>{
  clearTimeout(locationTimer)

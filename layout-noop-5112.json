@@ -1,0 +1,12 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "    if (!mustFlip || viewport.rotation % 180 === 0) {\n      style.width = widthStr;\n      style.height = heightStr;\n    } else {\n      style.width = heightStr;\n      style.height = widthStr;\n    }\n  }\n  if (mustRotate) {\n    div.setAttribute(\"data-main-rotation\", viewport.rotation);\n  }\n}",
+    "new": "    const flipped = mustFlip && viewport.rotation % 180 !== 0;\n    const width = flipped ? heightStr : widthStr;\n    const height = flipped ? widthStr : heightStr;\n    // Read only inline declarations, not computed style/layout. Preserve\n    // writes for changed dimensions or inline priorities exactly as before.\n    if (style.width !== width || style.getPropertyPriority(\"width\")) {\n      style.width = width;\n    }\n    if (style.height !== height || style.getPropertyPriority(\"height\")) {\n      style.height = height;\n    }\n  }\n  if (mustRotate) {\n    const rotation = String(viewport.rotation);\n    if (div.getAttribute(\"data-main-rotation\") !== rotation) {\n      div.setAttribute(\"data-main-rotation\", rotation);\n    }\n  }\n}"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    setLayerDimensions(div, viewport, true, false); div.style.setProperty(\"--flow-page-height\",div.style.height);\n  }\n  updatePageNumber(newPageNumber) {",
+    "new": "    setLayerDimensions(div, viewport, true, false);\n    const height = div.style.height;\n    if (div.style.getPropertyValue(\"--flow-page-height\") !== height ||\n        div.style.getPropertyPriority(\"--flow-page-height\")) {\n      div.style.setProperty(\"--flow-page-height\", height);\n    }\n  }\n  updatePageNumber(newPageNumber) {"
+  }
+]
