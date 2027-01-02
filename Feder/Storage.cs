@@ -23,7 +23,7 @@ partial class FederWindow {
                 case string req when req.StartsWith("federUpdate:"):desk.ReceiveUpdateUi(this,req[12..]);break;
                 case string req when req.StartsWith("federModal:"):desk.ReceiveModal(this,req[11..]);break;
                 case string req when req.StartsWith("tab:"):desk.Shortcut(req[4..]);break;
-                case string req when req.StartsWith("spot:"):if(FilePath!=null){Position=req[5..];desk.Schedule();}break;
+                case string req when req.StartsWith("spot:"):if(FilePath!=null&&Position!=req[5..]){Position=req[5..];desk.Schedule();}break;
                 case string req when req.StartsWith("spell:"):
                     var sep=req.IndexOf(':',6);
                     if(sep<0||req.Length>92||!int.TryParse(req.AsSpan(6,sep-6),out int ticket))break;

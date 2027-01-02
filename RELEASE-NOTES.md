@@ -1,7 +1,8 @@
-## Feder PDF 5.10.9
+## Feder PDF 5.10.10
 
-- Keep open text editors and their caret when switching between Windows applications.
-- Preserve multi-point shape drafts when the pointer is interrupted.
-- Normal clicks inside Feder still finish edits; unsafe unfinished pointer drags cannot continue on hover.
+- Faster annotation and tool switching, with less layout and toolbar work.
+- Reduced unnecessary redraws and status updates while editing.
+- In an active text field, Up Arrow toggles superscript and Down Arrow toggles subscript. Space restores normal text.
+- Arrow keys move selected annotations; normal navigation remains available without a selection.
 
 Update from Feder's built-in updater.

@@ -182,6 +182,8 @@ import patch5104
 patch5104.apply()
 import patch5105
 patch5105.apply()
+import patch5110
+patch5110.apply()
 with zipfile.ZipFile('site.zip','w',8) as z:
  for d in ['web','build']:
   for f in P(d).rglob('*'):

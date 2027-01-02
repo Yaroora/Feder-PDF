@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.9'
+const FEDER_VERSION='5.10.10'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -218,20 +218,25 @@ function autoSaveBlocked(){
    straight||moveGuide||ctrlPress||marquee||draft||eraserSession||rubId!==null||busy||composingText||document.querySelector('dialog[open]')||
    focusEditor?.isInEditMode()&&focusEditor.isEmpty())
 }
+let lastStatus=null
+const statusDateFormat=new Intl.DateTimeFormat('de-CH',{dateStyle:'short',timeStyle:'medium'}),statusTimeFormat=new Intl.DateTimeFormat(federLocale,{hour:'2-digit',minute:'2-digit'})
 function status(t){
+ const detail=localStorage.federSaveDetail,key=[t,dirty,lastSaved,autosave,detail]
+ if(lastStatus&&key.every((v,i)=>v===lastStatus[i]))return
  const el=$('status'),failed=t==='Fehler',pending=t==='Speichern …',clean=!dirty&&lastSaved&&!failed&&!pending
- const date=lastSaved?new Intl.DateTimeFormat('de-CH',{dateStyle:'short',timeStyle:'medium'}).format(lastSaved):''
+ const date=lastSaved?statusDateFormat.format(lastSaved):''
  el.dataset.state=failed?'error':pending?'busy':dirty?'dirty':clean?'saved':'idle'
  const label=document.createElement('span')
  label.textContent=clean?'Gespeichert':t==='Geändert'?'Nicht gespeichert':t==='Auto aktiv'?'Autospeichern an':t==='Auto aus'?'Autospeichern aus':t
  el.replaceChildren(label)
  if(clean){
   const stamp=document.createElement('time');stamp.dateTime=new Date(lastSaved).toISOString()
-  stamp.textContent=localStorage.federSaveDetail==='date'?date:new Date(lastSaved).toLocaleTimeString(federLocale,{hour:'2-digit',minute:'2-digit'})
+  stamp.textContent=detail==='date'?date:statusTimeFormat.format(lastSaved)
   el.append(stamp)
  }
  el.title=label.textContent+'. '+(date?'Zuletzt gespeichert am '+date+'. ':'')+(autosave?'Autospeichern ist aktiviert.':'Autospeichern ist deaktiviert.')
  $('write').title='Original speichern (Strg+S). '+el.title
+ lastStatus=key
 }
 function changed(){
  if($('write').classList.contains('savedNow')){$('write').classList.remove('savedNow');$('write').querySelector('span').textContent='Speichern'}
@@ -406,15 +411,16 @@ function historyPanel(list){
 const scale=()=>send('scale:'+(localStorage.federScale||100))
 scale()
 for(const cmd of ['undo','redo'])$(cmd).onclick=()=>ui()?.[cmd]()
+let lastPaletteColor
 function state(){
  const mode=app.pdfViewer?.annotationEditorMode,body=document.body.classList
  const selecting=members.length>0||body.contains('objectSelected')||body.contains('auxSelected')
  const selected=cutting?'cut':selecting?'mouse':body.contains('drawingShapes')?'shapes':erase?'rub':document.getElementById('guide')?'rule':mode===15?'pen':mode===9?'mark':mode===3?'textTool':mode===101?'sign':'mouse'
- for(const id of ['mouse','pen','mark','rub','cut','shapes','rule','textTool','sign'])$(id).setAttribute('aria-pressed',id===selected)
- for(const id of ['mouse','pen','mark','rub','palette','cut','rule','textTool','sign','shapes'])$(id).disabled=$('editorInkButton').disabled
+ for(const id of ['mouse','pen','mark','rub','cut','shapes','rule','textTool','sign']){const b=$(id),v=String(id===selected);if(b.getAttribute('aria-pressed')!==v)b.setAttribute('aria-pressed',v)}
+ const disabled=$('editorInkButton').disabled;for(const id of ['mouse','pen','mark','rub','palette','cut','rule','textTool','sign','shapes']){const b=$(id);if(b.disabled!==disabled)b.disabled=disabled}
  document.body.classList.toggle('erase',erase)
  document.body.classList.toggle('inking',ink()&&!document.body.classList.contains('objectSelected'))
- $('palette').querySelector('b').style.background=pens()[params[tool][0]]
+ const color=pens()[params[tool][0]];if(lastPaletteColor!==color){$('palette').querySelector('b').style.background=color;lastPaletteColor=color}
 }
 function apply(){
  if(!(tool==='pen'?ink():marker()))return
@@ -444,7 +450,7 @@ for(const id of ['pen','mark'])$(id).onclick=()=>{
 }
 $('palette').onclick=()=>panel.hidden?select(tool,true):hide()
 $('rub').onclick=()=>{const next=!erase;select('pen',false);erase=next;state()}
-new MutationObserver(state).observe($('editorInkButton'),{attributes:true})
+new MutationObserver(state).observe($('editorInkButton'),{attributes:true,attributeFilter:['disabled']})
 app.eventBus.on('annotationeditormodechanged',()=>{
  if(!ink())erase=false
  if((ink()||marker())&&!ui()?.firstSelectedEditor&&!waiting&&!picked){tool=ink()?'pen':'mark';apply()}
@@ -465,7 +471,10 @@ function removeAt(e){
     const ctx=removeAt.ctx??=document.createElement('canvas').getContext('2d')
     const stroke=ed.editorType==='ink'?parseFloat(getComputedStyle(path).strokeWidth):0
     ctx.lineWidth=Math.max(14,Number.isFinite(stroke)?stroke+2:14);ctx.lineCap='round';ctx.lineJoin='round'
-    const p=new Path2D();p.addPath(new Path2D(path.getAttribute('d')),m)
+    const d=path.getAttribute('d'),key=[m.a,m.b,m.c,m.d,m.e,m.f],cache=removeAt.paths??=new WeakMap()
+    let c=cache.get(path)
+    if(!c||c.d!==d||key.some((v,i)=>v!==c.key[i])){const p=new Path2D();p.addPath(new Path2D(d),m);c={d,key,p};cache.set(path,c)}
+    const p=c.p
     if(!(ed.editorType==="highlight"?ctx.isPointInPath(p,x,y)||ctx.isPointInStroke(p,x,y):ctx.isPointInStroke(p,x,y)))continue
    }
   }
@@ -598,6 +607,8 @@ function installToolSwitch(){
    if(last&&!last.done){queue(e,last);last.done=end}
    return
   }
+  if(e.pointerType==='mouse'&&(!automatic||writing!==null||(!down&&(e.buttons||!(e.movementX||e.movementY)))))return
+  if(move&&e.pointerType==='pen'&&ink())return
   if(end||!viewer.contains(e.target)||!app.pdfDocument||!ui()||!plain())return
   const v=app.pdfViewer
   if(e.pointerType==='mouse'){
@@ -903,6 +914,19 @@ window.addEventListener('paste',e=>{
 },true)
 window.addEventListener('keydown',e=>{
  if(!app.pdfDocument||typing(e.target)||document.querySelector('dialog[open]')||cutting)return
+ const arrow={ArrowLeft:[-2,0],ArrowRight:[2,0],ArrowUp:[0,-2],ArrowDown:[0,2]}[e.key]
+ if(arrow&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
+  const list=selectedItems()
+  if(list.length){stop(e);if(batchBusy||objectDrag||multiDrag||textMove||textWidthDrag)return
+   const index=list[0].pageIndex
+   if(!list.every(ed=>ed.pageIndex===index))return
+   const c=coordinates(list[0]),r=bounds(list),p=c.el.getBoundingClientRect()
+   const dx=arrow[0]<0?Math.max(arrow[0],Math.min(0,p.left-r.left)):Math.min(arrow[0],Math.max(0,p.right-r.right))
+   const dy=arrow[1]<0?Math.max(arrow[1],Math.min(0,p.top-r.top)):Math.min(arrow[1],Math.max(0,p.bottom-r.bottom))
+   if(dx||dy){const a=c.toPdf(0,0),b=c.toPdf(dx,dy);void replaceMany(list,null,index,1,b[0]-a[0],b[1]-a[1])}
+   return
+  }
+ }
  if(e.key==='Escape'&&(members.length||marquee)){stop(e);cancelSelectionDrag();mouseMode();return}
  if(e.key==='Delete'){
   stop(e)
@@ -1471,7 +1495,7 @@ document.addEventListener('selectionchange',()=>{
   const selectedColor='#'+rgb.map(n=>Number(n).toString(16).padStart(2,'0')).join('')
   for(const dot of format.querySelectorAll('.textdot'))dot.classList.toggle('on',dot.dataset.c===selectedColor)
  }
- for(const cmd of ['bold','italic','underline','strikeThrough','superscript','subscript'])$(cmd).classList.toggle('on',document.queryCommandState(cmd))
+ for(const cmd of ['bold','italic','underline','strikeThrough'])$(cmd).classList.toggle('on',document.queryCommandState(cmd))
  syncScriptStates()
 })
 window.federFocus=ed=>{
@@ -1644,6 +1668,15 @@ function finishScriptAtSpace(e){
  }
  if(turnedOff)syncScriptStates()
 }
+window.addEventListener('keydown',e=>{
+ if(e.key!=='ArrowUp'&&e.key!=='ArrowDown'||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing||composingText)return
+ const box=editingBox(e.target),sel=getSelection()
+ if(!box||!focusEditor?.isInEditMode()||focusEditor.editorDiv!==box||!box.contains(sel?.anchorNode)||!box.contains(sel?.focusNode))return
+ e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return
+ const cmd=e.key==='ArrowUp'?'superscript':'subscript',other=cmd==='superscript'?'subscript':'superscript'
+ if(document.queryCommandState(other))document.execCommand(other)
+ document.execCommand(cmd);syncScriptStates();changed()
+},true)
 window.addEventListener('keydown',finishScriptAtSpace,true)
 window.addEventListener('beforeinput',finishScriptAtSpace,true)
 

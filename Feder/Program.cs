@@ -137,7 +137,7 @@ internal sealed partial class FederWindow : UserControl {
             if(!e.ContextMenuTarget.IsEditable)e.Handled=true;
 #endif
         };
-        c.DocumentTitleChanged+=(_,_)=>{Changed=c.DocumentTitle.StartsWith("*");desk.RefreshTabs();};
+        c.DocumentTitleChanged+=(_,_)=>{bool next=c.DocumentTitle.StartsWith("*");if(next!=Changed){Changed=next;desk.RefreshTabs();}};
         bool navigated=false;
         void External(string url){
             if(!Uri.TryCreate(url,UriKind.Absolute,out var u)||u.Scheme is not ("https" or "http")||u.Host=="feder.local")return;
