@@ -9,13 +9,17 @@ partial class Desk{
  static void Log(object? x)=>File.AppendAllText("qa32.log",x+"\n");
  static async Task Ready(FederWindow t,bool pdf=true){
   var clock=Stopwatch.StartNew();
-  await Task.Delay(70);while(clock.ElapsedMilliseconds<8500){
+  // A newly provisioned Windows runner may cold-start WebView2 slowly.
+  // Wait for real readiness rather than calling ExecuteScript on an uninitialized control.
+  await Task.Delay(70);while(clock.ElapsedMilliseconds<30000){
+    if(t.IsDisposed||t.RendererExited)throw new Exception("TEST viewer disposed or renderer exited before readiness");
     if(t.Core!=null&&t.Core.Source.StartsWith("https")&&await t.Run(pdf?"!!(window.federTabState && PDFViewerApplication.pagesCount && document.querySelector('.page canvas') && document.querySelector('.annotationEditorLayer'))":"!!window.federTabState")=="true"){
         Log("ready "+Path.GetFileName(t.FilePath)+" "+clock.ElapsedMilliseconds);return;
     }
     await Task.Delay(25);
   }
-  throw new Exception("timeout "+t.Core?.Source+" "+await t.Run("[document.title,window.errors,document.body.innerText.slice(0,180)]"));
+  var diagnostic=t.Core==null?"CoreWebView2 uninitialized; startupFailed="+t.StartupFailed:await t.Run("[document.title,window.errors,document.body.innerText.slice(0,180)]");
+  throw new Exception("TEST viewer readiness timeout "+t.Core?.Source+" "+diagnostic);
  }
  async Task Snap(string name){
    using var f=File.Create(name+".png");await active!.Core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,f);

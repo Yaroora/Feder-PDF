@@ -1,0 +1,12 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  addToAnnotationStorage(editor) {\n    if (!editor.isEmpty() && this.#annotationStorage && !this.#annotationStorage.has(editor.id)) {",
+    "new": "  addToAnnotationStorage(editor) {\n    // The signature dialog owns a hidden placeholder until actual geometry exists.\n    // Register only completed signatures; addSignature() registers after _addOutlines().\n    if (editor.editorType === \"signature\" && !editor.annotationElementId && editor._drawId === null && !editor._drawOutlines) {\n      return;\n    }\n    if (!editor.isEmpty() && this.#annotationStorage && !this.#annotationStorage.has(editor.id)) {"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  createDrawingOptions({\n    areContours,\n    thickness\n  }) {\n    if (areContours) {\n      this._drawingOptions = SignatureEditor.getDefaultDrawingOptions();\n    } else {\n      this._drawingOptions = SignatureEditor._defaultDrawnSignatureOptions.clone();\n      this._drawingOptions.updateProperties({\n        \"stroke-width\": thickness\n      });\n    }\n  }\n  serialize(isForCopying = false) {\n    if (this.isEmpty()) {",
+    "new": "  createDrawingOptions({\n    areContours,\n    thickness\n  }) {\n    if (areContours) {\n      this._drawingOptions = SignatureEditor.getDefaultDrawingOptions();\n    } else {\n      this._drawingOptions = SignatureEditor._defaultDrawnSignatureOptions.clone();\n      this._drawingOptions.updateProperties({\n        \"stroke-width\": thickness\n      });\n    }\n  }\n  serialize(isForCopying = false) {\n    // A dialog placeholder has no drawable paths and is not an annotation.\n    if ((!this.annotationElementId && this._drawId === null && !this._drawOutlines) || this.isEmpty()) {"
+  }
+]
