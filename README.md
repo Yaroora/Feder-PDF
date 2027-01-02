@@ -1,10 +1,11 @@
 # Feder PDF
 
-A free, open-source PDF editor for Windows. Made for reading, annotating and organizing documents without getting in the way.
+A free, open-source PDF editor for Windows and macOS. Made for reading, annotating and organizing documents without getting in the way.
 
-[Download the latest release](https://github.com/Yaroora/Feder-PDF/releases/latest)
+[Windows — stable](https://github.com/Yaroora/Feder-PDF/releases/latest)  
+[macOS — beta](https://github.com/Yaroora/Feder-PDF/releases/tag/macos-beta-1)
 
-## Features
+## Features (Windows)
 
 - Tabs and color-coded document groups
 - Pen, highlighter, eraser, ruler, shapes and text annotations
@@ -15,11 +16,13 @@ A free, open-source PDF editor for Windows. Made for reading, annotating and org
 
 ## Installation
 
-Download the Windows x64 installer from Releases. Feder requires the Microsoft Edge WebView2 Runtime. The installer is not code-signed yet.
+**Windows:** Download the x64 installer from the stable release. Feder requires the Microsoft Edge WebView2 Runtime. The installer is not code-signed yet.
+
+**macOS:** Requires macOS 15 or later. Choose `arm64` for Apple silicon or `x86_64` for Intel on the [beta release page](https://github.com/Yaroora/Feder-PDF/releases/tag/macos-beta-1). Updates are manual during the beta. The app is not notarized; see the [Mac installation instructions and limitations](https://github.com/Yaroora/Feder-PDF/blob/macos-beta/macos/README.md).
 
 ## Privacy
 
-Feder processes PDFs locally. The built-in updater checks this GitHub repository for new releases and downloads updates only when you choose to install them. Your documents are not uploaded.
+Feder processes PDFs locally. On Windows, the built-in updater checks this GitHub repository for new releases and downloads updates only when you choose to install them. Your documents are not uploaded.
 
 ## Build from source
 
@@ -30,6 +33,8 @@ Windows, .NET 8 SDK and PowerShell:
 ```
 
 To rebuild the bundled PDF.js viewer, install Python 3.10+ and run `.\build.ps1 -Repack`.
+
+For macOS build instructions, see the [Mac source branch](https://github.com/Yaroora/Feder-PDF/tree/macos-beta/macos).
 
 ## License
 
