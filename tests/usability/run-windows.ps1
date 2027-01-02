@@ -1,5 +1,5 @@
 # Run only isolated TEST executables with generated synthetic PDFs. No install.
-param([Parameter(Mandatory=$true)][string]$Executable,[Parameter(Mandatory=$true)][string]$RunRoot)
+param([Parameter(Mandatory=$true)][string]$Executable,[Parameter(Mandatory=$true)][string]$RunRoot,[string[]]$OnlyTasks=@())
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Executable).Path
 $repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
@@ -17,7 +17,7 @@ foreach($f in @('make-two-blank-pages.cjs','make-zoom-annotation-fixture.cjs','m
 foreach($f in @('make-group-fixture.cjs','make-render-async-fixture.cjs')){
  Copy-Item -LiteralPath (Join-Path $repo "tests/bounty/$f") -Destination $fixtures
 }
-foreach($f in @('make-rich-override-fixture.cjs','make-print-cancel-fixture.cjs','make-copy-all-fixtures.cjs')){
+foreach($f in @('make-rich-override-fixture.cjs','make-print-cancel-fixture.cjs','make-copy-all-fixtures.cjs','make-save-serialize-fixture.cjs')){
  Copy-Item -LiteralPath (Join-Path $repo "tests/cleanup/$f") -Destination $fixtures
 }
 Push-Location $fixtures
@@ -30,6 +30,8 @@ try{
 Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures 'access-5111.pdf')
 Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures 'blank.pdf')
 Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures 'thumb-lifecycle-fixture.pdf')
+Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures 'edit-integrity-5112.pdf')
+foreach($f in @('gesture-settlement-5112.pdf','active-pointer-5112.pdf')){Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures $f)}
 foreach($f in @('storage-5111.pdf','storage-5113.pdf')){Copy-Item -LiteralPath (Join-Path $fixtures 'rich-override-5112.pdf') -Destination (Join-Path $fixtures $f)}
 $cases=@(
  @{Task='textshape5111';File='text-over-shapes-5111.pdf';Summary='TEXTSHAPE TOTAL'},
@@ -70,9 +72,19 @@ $cases=@(
  @{Task='storagebounty5113';File='storage-5113.pdf';Summary='BOUNTY STORAGE TOTAL'},
  @{Task='updaterfocus5112';File=$null;Summary='UPDATER FOCUS TOTAL'},
  @{Task='filehashcancel5112';File=$null;Summary='FILE HASH CANCEL TOTAL'},
- @{Task='thumblifecycle5112';File='thumb-lifecycle-fixture.pdf';Folder='qa-thumb-integrated';PerfScript='thumb-lifecycle-native.js';Summary='THUMB LIFECYCLE TOTAL'}
+ @{Task='thumblifecycle5112';File='thumb-lifecycle-fixture.pdf';Folder='qa-thumb-integrated';PerfScript='thumb-lifecycle-native.js';Summary='THUMB LIFECYCLE TOTAL'},
+ @{Task='previewcache5112';File='print-cancel-5112.pdf';Summary='PREVIEWCACHE TOTAL'},
+ @{Task='editintegrity5112';File='edit-integrity-5112.pdf';Summary='EDITINTEGRITY TOTAL'},
+ @{Task='documentowner5112';File=$null;Summary='DOC OWNER NATIVE TOTAL'},
+ @{Task='reactivate5112';File=$null;ExtraFile='two-blank-pages.pdf';Folder='qa-reactivate-integrated';ReactivationMarker=$true;Summary='REACTIVATE TOTAL'},
+ @{Task='modalkeys5112';File=$null;Summary='MODAL KEYS TOTAL'},
+ @{Task='session5112';File=$null;Summary='SESSION TOTAL'},
+ @{Task='gesture5112';File='gesture-settlement-5112.pdf';Summary='GESTURE TOTAL'},
+ @{Task='activepointer5112';File='active-pointer-5112.pdf';Summary='ACTIVEPOINTER TOTAL'},
+ @{Task='saveserial5112';File='save-serialize-5112.pdf';Summary='SAVESERIAL TOTAL'}
 )
-$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=17;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6;fileticket5112=19;versionprune5112=10;languageack5112=16;updaterlease5112=11;richoverride5112=26;printcancel5112=16;rasterowner5112=14;copyall5112=9;atomicstorage5112=12;storage5111=22;storagebounty5113=24;updaterfocus5112=20;filehashcancel5112=11;thumblifecycle5112=15}
+$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=18;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6;fileticket5112=19;versionprune5112=10;languageack5112=16;updaterlease5112=11;richoverride5112=26;printcancel5112=16;rasterowner5112=14;copyall5112=9;atomicstorage5112=12;storage5111=22;storagebounty5113=24;updaterfocus5112=21;filehashcancel5112=11;thumblifecycle5112=20;previewcache5112=14;editintegrity5112=25;documentowner5112=9;reactivate5112=13;modalkeys5112=14;session5112=17;gesture5112=21;activepointer5112=8;saveserial5112=18}
+if($OnlyTasks.Count){$unknown=@($OnlyTasks|Where-Object {$_ -notin $cases.Task});if($unknown.Count){throw "Unknown test tasks $unknown"};$cases=@($cases|Where-Object {$_.Task -in $OnlyTasks})}
 $results=@()
 foreach($case in $cases){
  $name=$case.Task; $folder=if($case.Folder){$case.Folder}else{"qa-$name"}; $q=Join-Path $root $folder
@@ -82,6 +94,7 @@ foreach($case in $cases){
  if($case.MalformedPalette){Set-Content -LiteralPath (Join-Path $q 'zoom-preload.js') -Encoding utf8 -Value "try{localStorage.federPens='{'}catch{}"}
  if($case.PerfScript){Copy-Item -LiteralPath (Join-Path $repo "tests/performance/$($case.PerfScript)") -Destination $q}
  if($case.ExtraFile){Copy-Item -LiteralPath (Join-Path $fixtures $case.ExtraFile) -Destination $q}
+ if($case.ReactivationMarker){Set-Content -LiteralPath (Join-Path $q 'reactivate.allow') -Value 'FEDER-SYNTHETIC-ONLY' -Encoding ascii}
  $arg=$null
  if($case.File){$arg=Join-Path $q $case.File;Copy-Item -LiteralPath (Join-Path $fixtures $case.File) -Destination $arg}
  Write-Host "=== $name ==="

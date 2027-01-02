@@ -11,6 +11,7 @@ internal sealed partial class Desk:Form {
     const string instance="FederPDF.Desktop";
 #endif
     static readonly string session=Path.Combine(folder,"tabs.json");
+    readonly SessionFile sessionFile=new(session);
     bool sessionPersistenceBlocked;
     static readonly string channel=instance+"."+Process.GetCurrentProcess().SessionId;
     record Slot(string? File,string? View,TabGroup? Group=null);
@@ -124,8 +125,13 @@ internal sealed partial class Desk:Form {
 
         strip=new Strip(this){Dock=DockStyle.Top};
         Controls.Add(host);Controls.Add(strip);
+        // A same-tab reselect normally only returns keyboard focus. After the
+        // whole window was hidden, minimized or inactive, preserve the renderer
+        // refresh that an explicit reselect has always requested.
+        Deactivate+=(_,_)=>rendererActivationPending=true;
+        VisibleChanged+=(_,_)=>{if(!Visible)rendererActivationPending=true;};
         Resize+=(_,_)=>{
-            if(WindowState==FormWindowState.Minimized)return;
+            if(WindowState==FormWindowState.Minimized){rendererActivationPending=true;return;}
             lastNonMinimized=WindowState;
             var padding=new Padding(WindowState==FormWindowState.Maximized?0:3);
             if(Padding!=padding)Padding=padding;
@@ -148,13 +154,15 @@ internal sealed partial class Desk:Form {
             restoring=true;
             State? last=null;
             bool damaged=false;
-            if(File.Exists(session)){
+            byte[]? sessionBytes=null;
+            try{sessionBytes=sessionFile.ReadInitial();}catch{sessionPersistenceBlocked=true;}
+            if(sessionBytes!=null){
                 try {
-                    last=JsonSerializer.Deserialize<State>(File.ReadAllText(session));
+                    last=SessionFile.Decode<State>(sessionBytes);
                     damaged=last?.Tabs==null||last.Tabs.Any(slot=>slot==null);
                 } catch { damaged=true; }
                 if(damaged){
-                    try { File.Copy(session,session+".damaged-"+Guid.NewGuid().ToString("N")+".bak"); }
+                    try { sessionFile.BackupDamaged(sessionBytes); }
                     catch { sessionPersistenceBlocked=true; }
                 }
             }
@@ -196,21 +204,21 @@ internal sealed partial class Desk:Form {
                         return;
                     }
                 }
-                if(!Persist()){FederPrompt.Show(this,FederLocale.T("Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet."));return;}
+                if(!Persist(true)){FederPrompt.Show(this,FederLocale.T("Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet."));return;}
                 await StopUpdateForExit();if(pendingUpdate!=null)await LaunchPendingUpdate();else LaunchLanguageRestart();exiting=true;stop.Cancel();Close();
-            }catch(Exception ex){if(pendingUpdate!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);else FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){UpdateCloseFailed();restartLanguage=false;Enabled=true;}}
+            }catch(Exception ex){if(pendingUpdate!=null)FederPrompt.Show(this,ex.Message,FederLocale.T("Update-Prüfung nicht erfolgreich."));else FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){UpdateCloseFailed();restartLanguage=false;Enabled=true;}}
         };
         FormClosed+=(_,_)=>{stop.Cancel();timer.Dispose();};
     }
     internal void Schedule(){if(!exiting&&!restoring){timer.Stop();timer.Start();}}
-    bool Persist(){
+    bool Persist(bool durable=false){
         timer.Stop();
         if(sessionPersistenceBlocked)return false;
         try{
             var docs=tabs.Where(t=>t.FilePath!=null||t.Group!=null).ToList();
             var list=docs.Select(t=>new Slot(t.FilePath,t.Position,t.Group)).ToList();
-            File.WriteAllText(session+".tmp",JsonSerializer.Serialize(new State(list,active==null?0:Math.Max(0,docs.IndexOf(active)),1)));
-            File.Move(session+".tmp",session,true);return true;
+            var snapshot=JsonSerializer.SerializeToUtf8Bytes(new State(list,active==null?0:Math.Max(0,docs.IndexOf(active)),1));
+            return sessionFile.Write(snapshot,durable);
         }catch{return false;}
     }
     FederWindow? Find(string file)=>tabs.FirstOrDefault(t=>string.Equals(t.FilePath,file,StringComparison.OrdinalIgnoreCase));
@@ -252,7 +260,8 @@ internal sealed partial class Desk:Form {
             var old=active;active=t;t.Visible=true;t.BringToFront();
             if(old!=null){old.DeactivateTool();old.Visible=false;}
         }
-        t.Wake();PublishUpdateUi(t,changedTab);t.PublishLanguageChoice();strip.Reveal();RefreshTabs();Schedule();
+        var activateRenderer=changedTab||rendererActivationPending||!t.Visible||WindowState==FormWindowState.Minimized;
+        rendererActivationPending=false;t.Wake(activateRenderer);PublishUpdateUi(t,changedTab);t.PublishLanguageChoice();strip.Reveal();RefreshTabs();Schedule();
     }
     FederWindow QueueOpen(string path,FederWindow? blank,bool lazy,out bool attachedBlank){
         attachedBlank=false;
@@ -365,6 +374,7 @@ internal sealed partial class Desk:Form {
             default:if(int.TryParse(command,out int k)&&k>=1&&(k<=n||k==9))SelectTab(tabs[k==9?n-1:k-1]);break;
         }
     }
+    bool rendererActivationPending=true;
     FormWindowState lastNonMinimized=FormWindowState.Normal;
     static Rectangle CenteredNormalBounds(Rectangle area,Size desired,Size minimum){
         // On a small monitor a normal window must still be visibly distinct

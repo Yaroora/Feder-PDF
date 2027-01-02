@@ -24,12 +24,12 @@ partial class FederWindow{
   byte[] foreign=[..original,..Encoding.ASCII.GetBytes("\n% externally swapped candidate\n")];
   bool blocked=false;
   var t1=Ticket();
-  // Actual staging handle must deny in-place writes while still permitting
-  // ordinary Windows File.Replace with source AND target guards held.
+  // The staging handle denies in-place writes during validation. Actual
+  // Windows ReplaceFile requires releasing its source handle first.
   afterFinalReplaceCheck=()=>{try{File.WriteAllBytes(writeOperation!.Staged,foreign);}catch(IOException){blocked=true;}};
   try{await Write(t1,first);}finally{afterFinalReplaceCheck=null;}
   Check(blocked,"in-place staged modification denied during final replacement");
-  Check(Action(t1,"saved")&&File.ReadAllBytes(path).SequenceEqual(first)&&baseline==Hash(path),"ordinary replacement with held source and target guards succeeds exactly");
+  Check(Action(t1,"saved")&&File.ReadAllBytes(path).SequenceEqual(first)&&baseline==Hash(path),"ordinary replacement after staged guard release succeeds exactly");
   Check(!Directory.EnumerateFiles(Environment.CurrentDirectory,".Feder-recovery-*.pdf").Any(),"verified ordinary recovery removed");
   string originalBaseline=baseline!;
   var t2=Ticket();
@@ -42,9 +42,8 @@ partial class FederWindow{
   try{await Write(t2,intended);}finally{afterFinalReplaceCheck=null;}
   Check(Action(t2,"save-error")&&!writing&&baseline==originalBaseline,"staged atomic substitution cannot acknowledge wrong bytes");
   var oldRecovery=Directory.EnumerateFiles(Environment.CurrentDirectory,".Feder-recovery-*.pdf").Single();
-  var newRecovery=Directory.EnumerateFiles(Environment.CurrentDirectory,".Feder-intended-recovery-*.pdf").Single();
-  Check(File.ReadAllBytes(oldRecovery).SequenceEqual(first)&&File.ReadAllBytes(newRecovery).SequenceEqual(intended)&&File.ReadAllBytes(path).SequenceEqual(foreign),"old preimage, verified intended bytes and actual foreign path all exact");
-  Check(Receipt(t2).Contains(Path.GetFileName(oldRecovery))&&Receipt(t2).Contains(Path.GetFileName(newRecovery)),"recovery error names both exact local copies");
+  Check(File.ReadAllBytes(oldRecovery).SequenceEqual(first)&&File.ReadAllBytes(path).SequenceEqual(foreign),"exact old preimage preserved and actual foreign path detected");
+  Check(Receipt(t2).Contains(Path.GetFileName(oldRecovery)),"recovery error names exact displaced local copy without acknowledging intended bytes");
   Check(Directory.EnumerateFiles(Versions,"*.pdf").Any(p=>File.ReadAllBytes(p).SequenceEqual(first)),"verified history preserved on staged conflict");
   // Restore the synthetic fixture baseline for the subsequent native test,
   // not an automatic application rollback. Both recovery copies remain.
@@ -58,7 +57,7 @@ partial class FederWindow{
   long until=Environment.TickCount64+5000;
   while(await Run("qaAtomicRestore.some(m=>m.ticket==="+JsonSerializer.Serialize(restore)+")")!="true"&&Environment.TickCount64<until)await Task.Delay(30);
   Check(await Run("qaAtomicRestore.some(m=>m.ticket==="+JsonSerializer.Serialize(restore)+")")=="true"&&Hash(path)==originalBaseline&&!writing,"restore fingerprint changed after validation fails without replacing original");
-  Check(File.ReadAllBytes(oldRecovery).SequenceEqual(first)&&File.ReadAllBytes(newRecovery).SequenceEqual(intended),"later restore failure leaves prior recovery copies intact");
+  Check(File.ReadAllBytes(oldRecovery).SequenceEqual(first),"later restore failure leaves prior recovery copy intact");
   var limitsBefore=File.Exists(Limits)?File.ReadAllText(Limits):null;
   try{
    SaveLimits(new[]{15,256});

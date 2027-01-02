@@ -257,6 +257,12 @@ import patch5112copyall
 patch5112copyall.apply()
 import patchScroll2Lifecycle
 patchScroll2Lifecycle.apply()
+import patch5112historylock
+patch5112historylock.apply()
+import patch5112docowner
+patch5112docowner.apply()
+import patch5112saveserialize
+patch5112saveserialize.apply()
 # Deterministic entry order, timestamps and permissions; never overwrite the
 # last valid bundle with a partial ZIP if compression or validation fails.
 notices={'LICENSE':'LICENSE-PDFJS.txt','LICENSE-Feder-MIT.txt':'LICENSE',

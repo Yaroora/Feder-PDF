@@ -18,6 +18,8 @@
  }
  const snapshot=()=>({
    target:m.target.id||m.target.className,top:m.target.scrollTop,maxTop:m.target.scrollHeight-m.target.clientHeight,
+   targetClient:[m.target.clientWidth,m.target.clientHeight],targetScrollSize:[m.target.scrollWidth,m.target.scrollHeight],
+   targetRect:(()=>{const r=m.target.getBoundingClientRect();return [r.left,r.top,r.width,r.height]})(),targetConnected:m.target.isConnected,targetRects:m.target.getClientRects().length,
    pages:v.pagesCount,currentPage:v.currentPageNumber,scale:v.currentScale,rotation:v.pagesRotation,
    visible:[...v._getVisiblePages().views].map(p=>({id:p.id,state:p.view.renderingState})),
    canvases:document.querySelectorAll('canvas').length,canvasPixels:[...document.querySelectorAll('canvas')].reduce((a,c)=>a+c.width*c.height,0),

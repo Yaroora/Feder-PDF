@@ -59,6 +59,41 @@
    }
    view.setDocument(null);
    check('two document replacements release every owned thumbnail URL',live.size===0&&revoked.length-createdAt===6,{live:live.size,released:revoked.length-createdAt});
+   // A separate actual sidebar instance with page-organizer controls exercises
+   // genuine drag/drop listeners. Its bus records merge intent without ever
+   // sending a request to the active synthetic PDF or host.
+   const dragHost=document.createElement('div'),dragContainer=document.createElement('div'),dragAbort=new AbortController();
+   Object.assign(dragHost.style,{position:'fixed',left:'0',top:'0',width:'230px',height:'240px',overflow:'auto',visibility:'hidden',pointerEvents:'none'});dragHost.append(dragContainer);document.body.append(dragHost);
+   const node=()=>document.createElement('div'),button=()=>document.createElement('button'),sent=[];
+   const controls={button:button(),menu:node(),copy:button(),cut:button(),delete:button(),exportSelected:button()};
+   const dragView=new Ctor({container:dragContainer,eventBus:{dispatch:(n,d)=>{if(n==='saveandload')sent.push(d)},on(){}},linkService:{pagesCount:4,goToPage(){}},renderingQueue:{getHighestPriority:()=>null,renderHighestPriority(){},renderView(){}},l10n:{get:async s=>s,pause(){},resume(){}},manageMenu:controls,statusBar:{viewsManagerStatusActionLabel:node(),viewsManagerStatusActionDeselectButton:button(),viewsManagerStatusAction:node()},undoBar:{viewsManagerStatusUndo:node(),viewsManagerStatusUndoLabel:node(),viewsManagerStatusUndoButton:button(),viewsManagerStatusUndoCloseButton:button()},waitingBar:{label:node(),container:node()},enableMerge:true,enableSplitMerge:true,abortSignal:dragAbort.signal,maxCanvasPixels:1000000,maxCanvasDim:2048});
+   const dragDoc=key=>({numPages:2,pagesMapper:{pagesNumber:2,hasBeenAltered:()=>false},getPage:n=>Promise.resolve(p(key+n)),getOptionalContentConfig:()=>Promise.resolve({})});
+   const transfer=file=>{const d=new DataTransfer();d.items.add(file);return d};
+   const fire=(name,dataTransfer)=>{const r=dragContainer.getBoundingClientRect();const e=new DragEvent(name,{bubbles:true,cancelable:true,dataTransfer,clientX:r.left+10,clientY:r.top+10});dragContainer.dispatchEvent(e);return e};
+   try{
+    dragView.setDocument(dragDoc('old'));await wait(()=>dragView.getThumbnail(1),'drag old');
+    const file=new File([new Uint8Array([37,80,68,70,45])],'synthetic.pdf',{type:'application/pdf'});
+    const dt=transfer(file);fire('dragenter',dt);if(!dragContainer.classList.contains('isDraggingFile'))throw Error('Dragenter did not activate actual handler');
+    dragView.setDocument(dragDoc('new'));await wait(()=>dragView.getThumbnail(1),'drag new');fire('drop',dt);await settle();
+    check('old external drag cannot merge into replacement document',!dragContainer.classList.contains('isDraggingFile')&&sent.length===0,{sent:sent.length});
+    fire('dragenter',dt);fire('drop',dt);await wait(()=>sent.length===1,'fresh merge intent');
+    check('legitimate new external drop reaches current document only',sent.length===1&&sent[0].data.pageInfos.length===2&&sent[0].data.pageInfos[1].document.length===5);
+    const delayed=deferred(),slowFile=new File([new Uint8Array([37,80,68,70,45])],'slow.pdf',{type:'application/pdf'});let read=false;
+    const slow=transfer(slowFile),ownBytes=Object.getOwnPropertyDescriptor(File.prototype,'bytes'),originalBytes=File.prototype.bytes;
+    fire('dragenter',slow);
+    try{Object.defineProperty(File.prototype,'bytes',{configurable:true,writable:true,value:function(){if(this.name==='slow.pdf'){read=true;return delayed.promise}return originalBytes.call(this)}});fire('drop',slow)}
+    finally{if(ownBytes)Object.defineProperty(File.prototype,'bytes',ownBytes);else delete File.prototype.bytes}
+    await wait(()=>read,'accepted old file read');
+    dragView.setDocument(dragDoc('latest'));await wait(()=>dragView.getThumbnail(1),'latest drag doc');delayed.resolve(new Uint8Array([37,80,68,70,45]));await settle();
+    check('already accepted asynchronous old file read cannot merge into new document',sent.length===1,{sent:sent.length});
+    const down=()=>dragView.getThumbnail(0).imageContainer.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,buttons:1,pointerId:987,pointerType:'mouse'}));
+    const dragStart=()=>{const e=new Event('dragstart',{bubbles:true,cancelable:true});dragContainer.dispatchEvent(e);return e.defaultPrevented};
+    down();if(!dragStart())throw Error('Actual pre-threshold dragstart suppression not installed');
+    dragView.setDocument(dragDoc('replacement'));await wait(()=>dragView.getThumbnail(1),'pointer replacement');
+    check('pre-threshold pointer controller releases global dragstart on replacement',!dragStart());
+    down();const suppressed=dragStart();dragContainer.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,button:0,buttons:0,pointerId:987,pointerType:'mouse'}));
+    check('fresh pointer intent still suppresses dragstart only until release',suppressed&&!dragStart());
+   }finally{dragView.setDocument(null);dragAbort.abort();dragHost.remove()}
    check('main synthetic PDF stays open and unchanged',app.pagesCount===2&&!window.federDirty(false)&&window.errors.length===0,{errors:window.errors});
   }finally{
    HTMLCanvasElement.prototype.toBlob=toBlob;

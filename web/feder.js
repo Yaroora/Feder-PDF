@@ -133,6 +133,11 @@ window.addEventListener('wheel',e=>{
  pinchZoom.push(-e.deltaY/100,[e.clientX,e.clientY])
 },{capture:true,passive:false})
 
+// A release outside the WebView may omit pointerup. Only an actual
+// non-touch hover/released capture for the same pointer can clear this gate.
+function clearReleasedPagePointer(e){
+ if(e.isTrusted&&active===e.pointerId&&(e.pointerType==='mouse'||e.pointerType==='pen')&&e.buttons===0&&!(e.pressure>0))active=0
+}
 function installPageGestures(){
  const contacts=new Map(),pens=new Set()
  let base=null,frame=0,coast=0,guard=0,velocity=0,moved=false
@@ -188,6 +193,7 @@ function installPageGestures(){
  function handle(e){
   const id=e.pointerId,down=e.type==='pointerdown',move=e.type==='pointermove'
   if(e.pointerType!=='touch'){
+   if(move)clearReleasedPagePointer(e)
    if(down)halt()
    if(e.pointerType==='pen'){
     if(down){pens.add(id);reject()}
@@ -894,6 +900,7 @@ function installToolSwitch(){
  app.eventBus.on('annotationeditormodechanged',e=>{if(e.mode!==15)cancel()})
  window.addEventListener('blur',()=>interruptQueued())
  window.addEventListener('lostpointercapture',e=>{
+  clearReleasedPagePointer(e)
   // A normal transfer to the ink layer has already popped the stroke.
   if(e.target===viewer&&pending.some(s=>s.id===e.pointerId&&!s.done))interruptQueued(e.pointerId)
  },true)
@@ -906,7 +913,7 @@ let batchBusy=0,multiDrag=null,marquee=null,lastBox=0,suppressMenu=0,eraserSessi
 // insertion. Zoom, scroll and external focus changes do not end editing.
 function invalidateModeIntent(){
  modeIntent++;pendingAreaIntent=0;insertJob++;ctrlTap=ctrlPress=null
- cancelSelectionDrag();cancelPenErase(false);rubId=null
+ cancelSelectionDrag();cancelPenErase(false);cancelTextGesture();rubId=null
 }
 bar.addEventListener('click',e=>{
  if(e.target.closest('#mouse,#textTool,#pen,#mark,#rub,#rule,#shapes,#cut,#sign,#rotate,#palette'))invalidateModeIntent()
@@ -1133,6 +1140,18 @@ function validSelectionRect(r,allowDegenerate=true){
 function remapData(source,index,f,tx,ty){
  if(![f,tx,ty].every(Number.isFinite)||f<=0||!validSelectionRect(source?.rect))throw Error('Keine gültige Auswahl.')
  const d=structuredClone(source)
+ if(d.annotationType===3){
+  // FreeText paintRuns consumes integer offsets and flag bits. A malformed
+  // external clipboard run can otherwise yield NaN lengths and silently
+  // create a blank field. Validate before any editor/draw state is created.
+  if(typeof d.value!=='string'||!d.value.trim()||!Number.isFinite(d.fontSize)||d.fontSize<=0||
+     (!Array.isArray(d.color)&&!ArrayBuffer.isView(d.color))||d.color.length!==3||
+     !Array.from(d.color).every(n=>Number.isFinite(n)&&n>=0&&n<=255)||
+     (d.federStyle!=null&&(!Array.isArray(d.federStyle)||!d.federStyle.every(r=>Array.isArray(r)&&r.length===2&&
+      Number.isSafeInteger(r[0])&&r[0]>=0&&Number.isSafeInteger(r[1])))))throw Error('Keine gültige Auswahl.')
+  // Retain valid legacy metadata exactly, including zero/duplicate endpoints,
+  // trailing styled whitespace and signed/unsigned flag representations.
+ }
  // A custom clipboard payload must never be able to reuse an original PDF
  // annotation ID; only style/geometry content is copied.
  delete d.id;delete d.annotationElementId;delete d.popupRef;delete d.comment;delete d.structTreeParentId
@@ -1162,6 +1181,7 @@ function remapData(source,index,f,tx,ty){
   d[key]*=f
   if(!Number.isFinite(d[key]))throw Error('Keine gültige Auswahl.')
  }
+ if(d.annotationType===3&&!(d.fontSize>0))throw Error('Keine gültige Auswahl.')
  return d
 }
 async function replaceMany(before,data,index,f,tx,ty){
@@ -1522,6 +1542,15 @@ for(const kind of ['pointerdown','pointermove','pointerup','pointercancel']){
 }
 $('viewerContainer').addEventListener('input',e=>{if(e.target.closest?.('.annotationLayer'))cutUndo=cutRedo=null;changed()},true)
 window.addEventListener('keydown',e=>{
+ const fileShortcut=(e.ctrlKey||e.metaKey)&&['o','s'].includes(e.key.toLowerCase())
+ if(e.isComposing||composingText){
+  if(fileShortcut)e.stopImmediatePropagation()
+  return
+ }
+ if(document.querySelector('dialog[open]')){
+  if(fileShortcut){e.preventDefault();e.stopImmediatePropagation()}
+  return
+ }
  if(e.key==='Escape'){hide();if(cutting)cancelCut();erase=false;state()}
  if(e.target.closest?.('#settings,#welcome input'))return
  if(e.key==='Enter'&&cutting){e.preventDefault();advance();return}
@@ -2161,7 +2190,7 @@ function selectForMove(ed){
  ui().setSelected(ed);ed.focus();window.federFocus(ed)
 }
 function moveText(g,x,y){
- if(!g.ed||!g.ed.div?.isConnected)return
+ if(g.doc!==app.pdfDocument||g.manager!==ui()||!g.ed||!g.ed.div?.isConnected)return
  if(!g.moved){
   if(Math.hypot(x-g.x,y-g.y)<4)return
   ui().setUpDragSession();g.moved=true;document.body.classList.add('movingText')
@@ -2172,7 +2201,8 @@ function moveText(g,x,y){
 function endTextGesture(g){
  if(g!==textGesture)return
  textGesture=null;document.body.classList.remove('movingText')
- if(g.moved){ui()?.endDragSession();return}
+ if(g.doc!==app.pdfDocument||g.manager!==ui())return
+ if(g.moved){g.manager.endDragSession();return}
  if(g.again&&!g.cancel&&g.ed?.div?.isConnected){
   const ed=g.ed;ed.enterInEditMode()
   const r=document.caretRangeFromPoint(g.x,g.y)
@@ -2180,12 +2210,17 @@ function endTextGesture(g){
   else getSelection().collapse(ed.editorDiv,ed.editorDiv.childNodes.length)
  }
 }
+function cancelTextGesture(g=textGesture){
+ if(!g||g!==textGesture)return
+ g.cancel=true;g.done=true;endTextGesture(g)
+}
 window.addEventListener('pointerdown',e=>{
  if(e.ctrlKey||e.button!==0||cutting||shapeKind||e.target.closest?.('.editToolbar,#tools,#format,.federTextWidth')||!ui())return
  let ed=e.target.closest?.('.freeTextEditor')?.federEditor
  const annotation=e.target.closest?.('.freeTextAnnotation')
  if(!isText()&&app.pdfViewer.annotationEditorMode!==0)return
  if(!ed&&!annotation){
+  if(e.target.closest?.('#viewerContainer'))cancelTextGesture()
   if(isText()&&focusEditor&&e.target.closest?.('#viewerContainer')){
    stop(e);hide();
    if(!focusEditor.federDeleteClearedText?.())finishEdit()
@@ -2196,10 +2231,8 @@ window.addEventListener('pointerdown',e=>{
  }
  if(ed?.isInEditMode())return
  stop(e);hide()
- if(textGesture){
-  textGesture.cancel=true;endTextGesture(textGesture)
- }
- const g=textGesture={id:e.pointerId,ed,x:e.clientX,y:e.clientY,again:!!ed&&ed.isSelected&&focusEditor===ed}
+ cancelTextGesture()
+ const g=textGesture={id:e.pointerId,doc:app.pdfDocument,manager:ui(),ed,x:e.clientX,y:e.clientY,again:!!ed&&ed.isSelected&&focusEditor===ed}
  if(e.isTrusted)$('viewerContainer').setPointerCapture(e.pointerId)
  const index=ed?.pageIndex??(+annotation.closest('.page').dataset.pageNumber-1)
  const editId=ed?.uid||annotation.dataset.annotationId
@@ -2210,6 +2243,7 @@ window.addEventListener('pointerdown',e=>{
  const start=performance.now()
  function getText(){
   if(textGesture!==g)return
+  if(g.doc!==app.pdfDocument||g.manager!==ui()){cancelTextGesture(g);return}
   // A previously saved annotation may be promoted asynchronously; match its
   // own UID, not whichever editor happened to be selected during rendering.
   const current=layer(),chosen=current?.getEditorByUID(editId)
@@ -2226,12 +2260,17 @@ window.addEventListener('pointerdown',e=>{
 for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
  const g=textGesture
  if(!g||g.id!==e.pointerId||g.done)return
- if(textHover(e)){g.cancel=true;g.done=true;endTextGesture(g);return}
- stop(e);g.cancel=type==='pointercancel';g.done=type!=='pointermove'
- if(!g.cancel){g.last=[e.clientX,e.clientY];moveText(g,...g.last)}
+ if(textHover(e)){cancelTextGesture(g);return}
+ stop(e)
+ if(type==='pointercancel'){cancelTextGesture(g);return}
+ g.done=type!=='pointermove'
+ g.last=[e.clientX,e.clientY];moveText(g,...g.last)
  if(g.done&&g.ed)endTextGesture(g)
 },true)
-window.addEventListener('blur',()=>{if(textGesture){textGesture.cancel=true;endTextGesture(textGesture)}})
+window.addEventListener('lostpointercapture',e=>{
+ if(e.target===viewer&&textGesture?.id===e.pointerId&&!textGesture.done)cancelTextGesture()
+},true)
+window.addEventListener('blur',()=>cancelTextGesture())
 $('textTool').onclick=()=>{
  if(cutting)cancelCut()
  if(isText())mouseMode()
@@ -2499,14 +2538,15 @@ async function commitShape(close=false){
    if(Math.hypot(c-a,f-b)>.001)segments.push(new Float32Array([a,b,c,f]))
   }
   if(!segments.length)return
-  const xs=mapped.map(p=>p[0]),ys=mapped.map(p=>p[1]),h=shapeWidth/2
-  const rect=[Math.min(...xs)-h,Math.min(...ys)-h,Math.max(...xs)+h,Math.max(...ys)+h]
   shapeColor=validShapeColor(shapeColor);shapeWidth=validShapeWidth(shapeWidth)
+  const thickness=shapeWidth
+  const xs=mapped.map(p=>p[0]),ys=mapped.map(p=>p[1]),h=thickness/2
+  const rect=[Math.min(...xs)-h,Math.min(...ys)-h,Math.max(...xs)+h,Math.max(...ys)+h]
   const color=colors[shapeColor].slice(1).match(/../g).map(x=>parseInt(x,16))
   const layer=await sessionLayer(d.index)
   if(doc!==app.pdfDocument||manager!==ui())return
   if(!layer?.div?.isConnected||manager.getLayer(d.index)!==layer)throw Error('Die Seite wurde gewechselt.')
-  ed=await layer.deserialize({annotationType:15,color,thickness:shapeWidth,opacity:1,paths:{points:segments},pageIndex:d.index,rect,rotation:0,deleted:false})
+  ed=await layer.deserialize({annotationType:15,color,thickness,opacity:1,paths:{points:segments},pageIndex:d.index,rect,rotation:0,deleted:false})
   if(doc!==app.pdfDocument||manager!==ui())return
   if(!layer.div.isConnected||manager.getLayer(d.index)!==layer)throw Error('Die Seite wurde gewechselt.')
   if(!ed)throw Error('Form konnte nicht erstellt werden.')
@@ -2560,6 +2600,12 @@ for(const type of ['pointermove','pointerup','pointercancel'])window.addEventLis
   commitShape()
  }
 },true)
+window.addEventListener('lostpointercapture',e=>{
+ // A simple drag has not been completed without pointerup. Waypoint drafts
+ // outlive individual clicks and ordinary capture releases.
+ if(e.target===viewer&&draft?.id===e.pointerId&&shapeKind!=='waypoints')resetDraft()
+},true)
+window.addEventListener('blur',()=>{if(draft&&shapeKind!=='waypoints'&&!viewer.hasPointerCapture(draft.id))resetDraft()})
 window.addEventListener('keydown',e=>{
  if(!shapeKind)return
  if(e.key==='Escape'){stop(e);if(draft)resetDraft();else leaveShapes()}
@@ -2671,14 +2717,19 @@ function changeStyle(type,value){
 function startObject(e){
  if(!picked||objectDrag)return
  const paths=inkData(picked),c=coordinates(picked)
- objectDrag={ed:picked,paths,c,rect:inkBounds(paths,c),x:e.clientX,y:e.clientY,grip:e.target.dataset.grip||'',id:e.pointerId}
+ objectDrag={ed:picked,doc:app.pdfDocument,manager:ui(),scale:app.pdfViewer.currentScale,rotation:app.pdfViewer.pagesRotation,paths,c,rect:inkBounds(paths,c),x:e.clientX,y:e.clientY,grip:e.target.dataset.grip||'',id:e.pointerId}
  objectDrag.preview=previewNodes([picked],boxUI)
  if(e.isTrusted&&!viewer.hasPointerCapture(e.pointerId))viewer.setPointerCapture(e.pointerId)
 }
+function currentObjectDrag(g){
+ return g.doc===app.pdfDocument&&g.manager===ui()&&g.scale===app.pdfViewer.currentScale&&g.rotation===app.pdfViewer.pagesRotation&&!!g.ed.div?.isConnected&&!g.ed.deleted
+}
 function transformObject(x,y){
  const g=objectDrag,{paths,c,rect:b,grip:k}=g
+ if(!currentObjectDrag(g))return
  let dx=x-g.x,dy=y-g.y
  if(!g.moved&&Math.hypot(dx,dy)<2)return
+ g.last=[x,y]
  if(!k&&!g.final){
   g.moved=true
   g.preview.move(clamp(dx,-b.left,c.el.clientWidth-b.right),clamp(dy,-b.top,c.el.clientHeight-b.bottom),1,0,0)
@@ -2734,27 +2785,46 @@ function transformObject(x,y){
 }
 function endObject(cancel){
  const g=objectDrag;objectDrag=null;g?.preview?.clear()
- if(!g?.next)return
+ if(!g?.next||g.doc!==app.pdfDocument||g.manager!==ui()||!g.ed.div?.isConnected||g.ed.deleted)return
  const {ed,next,paths}=g
  if(cancel){ed.federPaths(paths);syncPicked();return}
  const apply=p=>{ed.federPaths(p);syncPicked()}
  ed.addCommands({cmd:()=>apply(next),undo:()=>apply(paths),mustExec:false})
  changed();syncPicked()
 }
+function settleObjectDrag(){
+ const g=objectDrag
+ if(!g)return
+ if(!currentObjectDrag(g)){endObject(true);return}
+ // A preview-only move/scale has not updated the editor yet. Settle the
+ // last observed valid sample once; explicit pointercancel remains rollback.
+ try{if(g.last){g.final=true;transformObject(...g.last)}}
+ catch(err){endObject(true);tell(err.message);return}
+ endObject(false)
+}
+function interruptObjectPointer(id=null){
+ const gesture=waiting?.gesture
+ if(gesture&&!gesture.done&&(id===null||gesture.origin.pointerId===id)){gesture.done=true;gesture.cancel=true}
+ if(objectDrag&&(id===null||objectDrag.id===id))settleObjectDrag()
+}
 for(const kind of ['pointermove','pointerup','pointercancel'])window.addEventListener(kind,e=>{
  const g=waiting?.gesture
- if(g?.origin.pointerId===e.pointerId){
+ if(g?.origin.pointerId===e.pointerId&&!g.done){
   stop(e);g.last=e;g.done=kind!=='pointermove'||textHover(e);g.cancel=kind==='pointercancel'||textHover(e)
   return
  }
  if(objectDrag?.id!==e.pointerId)return
  stop(e)
- if(textHover(e)){endObject(true);return}
+ if(!currentObjectDrag(objectDrag)){endObject(true);return}
+ if(textHover(e)){settleObjectDrag();return}
  objectDrag.final=kind==='pointerup'
  if(kind!=='pointercancel')transformObject(e.clientX,e.clientY)
  if(kind!=='pointermove')endObject(kind==='pointercancel')
 },true)
-window.addEventListener('blur',()=>endObject(false))
+window.addEventListener('lostpointercapture',e=>{
+ if(e.target===viewer)interruptObjectPointer(e.pointerId)
+},true)
+window.addEventListener('blur',()=>interruptObjectPointer())
 function findObject(e){
  const page=e.target.closest?.('.page')
  if(!page)return
@@ -2788,11 +2858,12 @@ function deleteObject(ed){
 function activateObject(obj,e,context){
  const gesture=!context&&obj.mode===15&&e.button===0&&e.pointerType==='mouse'?{origin:e,last:null,done:false,cancel:false}:null
  if(gesture&&e.isTrusted)viewer.setPointerCapture(e.pointerId)
- const job=waiting={obj,gesture}
+ const job=waiting={obj,gesture,doc:app.pdfDocument,manager:ui()}
  if(app.pdfViewer.annotationEditorMode!==obj.mode)app.pdfViewer.annotationEditorMode={mode:obj.mode,editId:obj.id}
  let attempts=0
  function resolve(){
   if(waiting!==job)return
+  if(job.doc!==app.pdfDocument||job.manager!==ui()){waiting=null;return}
   const layer=ui()?.getLayer(obj.index)
   const ed=layer?.getEditorByUID(obj.id)
   if(!ed||!ed.div?.isConnected||app.pdfViewer.annotationEditorMode!==obj.mode||layer.div.classList.contains('nonEditing')){
@@ -2883,6 +2954,18 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
  document.body.append(dlg)
  const range=$('pdRange'),[all,current,custom]=dlg.querySelectorAll('input[type=radio]')
  let doc,total,chosen,index,task,serial=0
+ let snapshot=null,snapshotDoc=null,snapshotStorage=null,snapshotRev=-1,shownRev=-1
+ function dropSnapshot(){snapshot=snapshotDoc=snapshotStorage=null;snapshotRev=shownRev=-1}
+ function clearPaper(paper){
+  // These are displayed, already completed canvases. Pending render canvases
+  // are released by their own finally block after cancellation/settlement.
+  for(const canvas of paper.querySelectorAll('canvas'))canvas.width=canvas.height=0
+  paper.replaceChildren()
+ }
+ function cancelPreview(){
+  const pending=task;task=null
+  pending?.cancel()
+ }
  function parseRange(){
   const set=new Set()
   for(const piece of range.value.split(',')){
@@ -2895,26 +2978,46 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
   return [...set].sort((a,b)=>a-b)
  }
  async function show(){
-  const id=++serial,n=chosen[index],paper=$('pdPaper')
-  task?.cancel();task=null
+  const id=++serial,n=chosen[index],paper=$('pdPaper'),source=doc
+  const current=()=>serial===id&&dlg.open&&doc===source&&source===app.pdfDocument
+  cancelPreview();shownRev=-1
   $('pdBack').disabled=index===0
   $('pdNext').disabled=index>=chosen.length-1
   $('pdPage').textContent=n?'Seite '+n+' von '+total:''
   $('pdGo').disabled=true
-  paper.replaceChildren()
-  if(!n||doc!==app.pdfDocument)return
+  clearPaper(paper)
+  if(!n||!current())return
+  let canvas=null,renderTask=null,displayed=false
   try{
-   const page=app.pdfViewer.getPageView(n-1)?.pdfPage||await doc.getPage(n)
-   if(serial!==id)return
+   // mouseMode settles any active draft; wait for its queued editor transition
+   // as well, rather than snapshotting partially promoted annotations.
+   await app.pdfViewer.federModeQueue
+   if(!current())return
+   if(ui()&&ui().getMode()!==0)throw Error('Annotation mode is not ready')
+   const page=app.pdfViewer.getPageView(n-1)?.pdfPage||await source.getPage(n)
+   if(!current())return
+   const storage=source.annotationStorage,revision=rev
+   // PDF.js PrintAnnotationStorage serializes and clones the whole document.
+   // Reuse only the same immutable snapshot at the exact same revision.
+   if(!snapshot||snapshotDoc!==source||snapshotStorage!==storage||snapshotRev!==revision){
+    snapshot=storage.print;snapshotDoc=source;snapshotStorage=storage;snapshotRev=revision
+   }
    const rotation=(page.rotate+app.pdfViewer.pagesRotation)%360
    const v=page.getViewport({scale:1,rotation})
    const viewport=page.getViewport({scale:1300/Math.max(v.width,v.height),rotation})
-   const canvas=document.createElement('canvas')
+   canvas=document.createElement('canvas')
    canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
-   task=page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,intent:'print',annotationMode:3,printAnnotationStorage:doc.annotationStorage.print})
-   await task.promise
-   if(serial===id&&dlg.open&&doc===app.pdfDocument){paper.append(canvas);$('pdGo').disabled=false}
-  }catch(e){if(serial===id)paper.textContent='Vorschau nicht verfügbar'}
+   renderTask=task=page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,intent:'print',annotationMode:3,printAnnotationStorage:snapshot})
+   await renderTask.promise
+   if(task===renderTask)task=null
+   if(!current())return
+   if(revision!==rev||storage!==source.annotationStorage){dropSnapshot();void show();return}
+   paper.append(canvas);displayed=true;shownRev=revision;$('pdGo').disabled=false
+  }catch(e){if(current())paper.textContent='Vorschau nicht verfügbar'}
+  finally{
+   if(task===renderTask)task=null
+   if(canvas&&!displayed)canvas.width=canvas.height=0
+  }
  }
  function choose(){
   chosen=all.checked?Array.from({length:total},(_,i)=>i+1):current.checked?[Math.max(1,Math.min(total,app.page))]:parseRange()
@@ -2930,9 +3033,12 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
  $('pdClose').onclick=()=>dlg.close()
  $('pdBack').onclick=()=>{index--;show()}
  $('pdNext').onclick=()=>{index++;show()}
- dlg.onclose=()=>{if(dlg.open)return;serial++;task?.cancel();task=null;$('pdPaper').replaceChildren();doc=null}
+ dlg.onclose=()=>{if(dlg.open)return;serial++;cancelPreview();clearPaper($('pdPaper'));dropSnapshot();doc=null}
  $('pdGo').onclick=()=>{
   if($('pdGo').disabled||!chosen.length||doc!==app.pdfDocument)return
+  // The actual print service takes its own fresh storage snapshot. Do not
+  // send a changed document while the user is looking at an older preview.
+  if(shownRev!==rev||snapshotStorage!==doc.annotationStorage){void show();return}
   window.federPrintPages=all.checked?null:chosen.slice()
   window.federPrintRotation=app.pdfViewer.pagesRotation
   dlg.close()
@@ -2940,8 +3046,9 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
  }
  window.print=()=>{
   if(!app.pdfDocument||!app.pdfViewer.printingAllowed||app.printService||document.querySelector('dialog[open]'))return
-  if(cutting||block)return tell('Schließe zuerst die Bearbeitung ab.')
-  mouseMode()
+  if(cutting||block||window.federBusy()||textGesture||composingText)return tell('Schließe zuerst die Bearbeitung ab.')
+  if(ui())mouseMode();else finishEdit()
+  dropSnapshot()
   doc=app.pdfDocument;total=doc.pagesMapper?.pagesNumber??doc.numPages
   $('pdName').textContent=docName||app._docFilename||'PDF'
   current.disabled=custom.disabled=range.disabled=!!doc.isPureXfa

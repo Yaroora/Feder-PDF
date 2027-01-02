@@ -1,0 +1,27 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "    loadingTask.onPassword = (updateCallback, reason) => {\n      if (this.isViewerEmbedded) {",
+    "new": "    loadingTask.onPassword = (updateCallback, reason) => {\n      if (loadingTask !== this.pdfLoadingTask) {\n        return;\n      }\n      if (this.isViewerEmbedded) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    loadingTask.onProgress = evt => this.progress(evt.percent);\n    return loadingTask.promise.then(pdfDocument => {\n      this.load(pdfDocument);",
+    "new": "    loadingTask.onProgress = evt => {\n      if (loadingTask === this.pdfLoadingTask) {\n        this.progress(evt.percent);\n      }\n    };\n    return loadingTask.promise.then(pdfDocument => {\n      if (loadingTask === this.pdfLoadingTask) {\n        this.load(pdfDocument);\n      }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      return this._documentError(key, {\n        message: reason.message\n      }).then(() => {\n        throw reason;\n      });",
+    "new": "      const isCurrent = () => loadingTask === this.pdfLoadingTask;\n      return this._documentError(key, {\n        message: reason.message\n      }, isCurrent).then(() => {\n        if (isCurrent()) {\n          throw reason;\n        }\n      });"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async _documentError(key, moreInfo = null) {\n    this._unblockDocumentLoadEvent();\n    const message = await this._otherError(key || \"pdfjs-loading-error\", moreInfo);\n    this.eventBus.dispatch(\"documenterror\", {",
+    "new": "  async _documentError(key, moreInfo = null, isCurrent = () => true) {\n    if (!isCurrent()) {\n      return;\n    }\n    this._unblockDocumentLoadEvent();\n    const message = await this._otherError(key || \"pdfjs-loading-error\", moreInfo);\n    // Localization can yield while a replacement opens. A stale error must\n    // never dispatch Feder's documenterror/reset against the replacement.\n    if (!isCurrent()) {\n      return;\n    }\n    this.eventBus.dispatch(\"documenterror\", {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    pagesPromise.then(() => {\n      this._unblockDocumentLoadEvent();\n      this._initializeAutoPrint(pdfDocument, openActionPromise);\n    }, reason => {\n      this._documentError(\"pdfjs-loading-error\", {\n        message: reason.message\n      });\n    });",
+    "new": "    const isCurrent = () => pdfDocument === this.pdfDocument;\n    pagesPromise.then(() => {\n      if (!isCurrent()) {\n        return;\n      }\n      this._unblockDocumentLoadEvent();\n      this._initializeAutoPrint(pdfDocument, openActionPromise);\n    }, reason => {\n      this._documentError(\"pdfjs-loading-error\", {\n        message: reason.message\n      }, isCurrent);\n    });"
+  }
+]

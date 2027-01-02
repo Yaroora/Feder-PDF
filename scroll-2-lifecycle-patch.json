@@ -143,5 +143,60 @@
     "file": "web/viewer.mjs",
     "old": "  #cancelRendering() {\n    for (const thumbnail of this._thumbnails) {\n      thumbnail.cancelRendering();\n    }\n  }\n  setPageLabels(labels) {",
     "new": "  setPageLabels(labels) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #federThumbGeneration = 0;\n  #federThumbJobs = new WeakMap();\n  #enableMerge = false;",
+    "new": "  #federThumbGeneration = 0;\n  #federThumbJobs = new WeakMap();\n  #federThumbPointerAC = null;\n  #enableMerge = false;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.#dragAC?.abort();\n    this.#dragAC = null;\n    this.#dragMarker?.remove();\n    this.#dragMarker = this.#draggedContainer = null;\n    this.#lastDraggedOverIndex = this.#pageNumberToRemove = NaN;",
+    "new": "    this.#federThumbPointerAC?.abort();\n    this.#federThumbPointerAC = null;\n    this.#dragAC?.abort();\n    this.#dragAC = null;\n    this.#endExternalFileDrag();\n    this.#draggedContainer = null;\n    this.#pageNumberToRemove = NaN;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.container.textContent = \"\";\n  }\n  setDocument(pdfDocument) {\n    const generation = ++this.#federThumbGeneration;",
+    "new": "    this.container.textContent = \"\";\n    if (this.pdfDocument) {\n      if (this.#manageExportButton) this.#toggleMenuEntries(false);\n      this.#updateStatus(\"select\");\n    }\n  }\n  setDocument(pdfDocument) {\n    const generation = ++this.#federThumbGeneration;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      const generation = this.#federThumbGeneration;\n      const pointerDownAC = new AbortController();\n      const {\n        signal: pointerDownSignal\n      } = pointerDownAC;",
+    "new": "      const generation = this.#federThumbGeneration;\n      this.#federThumbPointerAC?.abort();\n      const pointerDownAC = this.#federThumbPointerAC = new AbortController();\n      const releasePointerDown = () => {\n        pointerDownAC.abort();\n        if (this.#federThumbPointerAC === pointerDownAC) this.#federThumbPointerAC = null;\n      };\n      const {\n        signal: pointerDownSignal\n      } = pointerDownAC;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "        if (generation !== this.#federThumbGeneration) {\n          pointerDownAC.abort();\n          return;\n        }",
+    "new": "        if (generation !== this.#federThumbGeneration) {\n          releasePointerDown();\n          return;\n        }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "          const stopDragging = (_e, isDropping = false) => {\n            this.#onStopDragging(isDropping);\n            pointerDownAC.abort();\n          };",
+    "new": "          const stopDragging = (_e, isDropping = false) => {\n            this.#onStopDragging(isDropping);\n            releasePointerDown();\n          };"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "        if (pointerId !== dragPointerId) {\n          return;\n        }\n        pointerDownAC.abort();\n      }, {\n        signal: pointerDownSignal\n      });",
+    "new": "        if (pointerId !== dragPointerId) {\n          return;\n        }\n        releasePointerDown();\n      }, {\n        signal: pointerDownSignal\n      });"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #mergeFiles(files, insertAfter) {\n    this.#toggleBar(\"waiting\", \"pdfjs-views-manager-waiting-for-file\");\n    const entries = [];\n    for (const file of files) {\n      const isImage = file.type?.startsWith(\"image/\");",
+    "new": "  async #mergeFiles(files, insertAfter) {\n    const doc = this.pdfDocument, generation = this.#federThumbGeneration;\n    if (!doc) return;\n    const target = insertAfter >= 0 ? this._thumbnails[insertAfter] : null;\n    const current = () => generation === this.#federThumbGeneration && doc === this.pdfDocument &&\n      (insertAfter < 0 || !!target && this._thumbnails[insertAfter] === target);\n    if (!current()) return;\n    this.#toggleBar(\"waiting\", \"pdfjs-views-manager-waiting-for-file\");\n    const entries = [];\n    const discard = () => { for (const entry of entries) entry.image?.close(); };\n    for (const file of files) {\n      if (!current()) { discard(); return; }\n      const isImage = file.type?.startsWith(\"image/\");"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "        const magic = await file.slice(0, 5).text();\n        if (magic !== \"%PDF-\") {",
+    "new": "        const magic = await file.slice(0, 5).text();\n        if (!current()) { discard(); return; }\n        if (magic !== \"%PDF-\") {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "          bitmap = await PDFThumbnailViewer.#fileToImageBitmap(file);\n        } catch {\n          continue;\n        }\n        entries.push({",
+    "new": "          bitmap = await PDFThumbnailViewer.#fileToImageBitmap(file);\n        } catch {\n          continue;\n        }\n        if (!current()) { bitmap.close(); discard(); return; }\n        entries.push({"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      } else {\n        entries.push({\n          document: await file.bytes(),\n          insertAfter\n        });\n      }\n    }\n    if (entries.length === 0) {\n      this.#toggleBar(\"status\");\n      return;\n    }\n    const pagesCount = this.#pagesMapper.pagesNumber;",
+    "new": "      } else {\n        const document = await file.bytes();\n        if (!current()) { discard(); return; }\n        entries.push({document, insertAfter});\n      }\n    }\n    if (!current()) { discard(); return; }\n    if (entries.length === 0) {\n      this.#toggleBar(\"status\");\n      return;\n    }\n    const pagesCount = this.#pagesMapper.pagesNumber;"
   }
 ]

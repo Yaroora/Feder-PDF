@@ -126,9 +126,18 @@ partial class Desk {
             await Wait(async()=>await large.Run(target=="sidebar"?"wwQuiet()":"wwQuiet()&&PDFViewerApplication.pdfViewer._getVisiblePages().views.every(p=>p.view.renderingState===3)")=="true","scroll settle "+target,12000);
             await Task.Delay(300);
             var final=JsonDocument.Parse(await large.Run("wwFinish()")).RootElement;var after=await Metrics();
+            // Persist all diagnostics before strict checks: a failed baseline gate must
+            // distinguish frame starvation, hidden WebView and actual renderer errors.
+            var diagnostic=new{target,prepared=JsonDocument.Parse(prepared).RootElement,initial=a,phase,final,inputMs,
+                observedSettleMs=watch.Elapsed.TotalMilliseconds-inputMs,rendererBefore=perfBefore,rendererAfter=after,
+                rendererDelta=after.ToDictionary(p=>p.Key,p=>p.Value-perfBefore.GetValueOrDefault(p.Key))};
+            Log("WORKLOAD SCROLL DIAGNOSTIC "+JsonSerializer.Serialize(diagnostic));
+            File.WriteAllText("workload-scroll-"+target+".json",JsonSerializer.Serialize(diagnostic,new JsonSerializerOptions{WriteIndented=true}));
             Need(final.GetProperty("deliveredWheels").GetInt32()>0&&final.GetProperty("trustedWheels").GetInt32()==final.GetProperty("deliveredWheels").GetInt32()&&Math.Abs(final.GetProperty("wheelSignedDelta").GetDouble()-3840)<.01&&Math.Abs(final.GetProperty("wheelAbsoluteDelta").GetDouble()-3840)<.01,"trusted actual wheel input "+target);
             Need(final.GetProperty("scrollDelta").GetDouble()>100&&final.GetProperty("scrollEvents").GetInt32()>0,"actual scroll movement "+target);
-            Need(phase.GetProperty("frames").GetProperty("n").GetInt32()>1&&final.GetProperty("final").GetProperty("visibility").GetString()=="visible"&&final.GetProperty("errors").GetArrayLength()==0,"visible frame sampling and no errors "+target);
+            Need(phase.GetProperty("frames").GetProperty("n").GetInt32()>1,"actual input phase supplied multiple rAF frames "+target);
+            Need(final.GetProperty("final").GetProperty("visibility").GetString()=="visible","WebView remains visible "+target);
+            Need(final.GetProperty("errors").GetArrayLength()==0,"zero renderer errors "+target);
             Report("scroll-"+target,before,Point(),new{prepared=JsonDocument.Parse(prepared).RootElement,inputMs,observedSettleMs=watch.Elapsed.TotalMilliseconds-inputMs,initial=a,phase,final,rendererDelta=after.ToDictionary(p=>p.Key,p=>p.Value-perfBefore.GetValueOrDefault(p.Key))});
         }
         await Scroll("main");
@@ -156,13 +165,17 @@ partial class Desk {
         Need(tabs.Count==5&&selected.FilePath==small.Last()&&tabs.Count(t=>t.Started)==2&&tabs.Count(t=>t.Group==groupB)==4,"grouped batch keeps three intermediate documents lazy");
         Report("grouped-batch-lazy",start,Point(),new{dispatchMs=batchMs,selectedVisibleMs=sw.Elapsed.TotalMilliseconds});
         await Idle("grouped-lazy-idle",2500);
-        var dense=tabs.Single(t=>t.FilePath==densePath);start=Point();SelectTab(dense);await Visible(dense,24);Report("dense-open-visible",start,Point());
-        foreach(var path in small.Take(2)){var tab=tabs.Single(t=>t.FilePath==path);start=Point();SelectTab(tab);await Visible(tab,2);Report("lazy-first-visit-"+Path.GetFileNameWithoutExtension(path),start,Point());}
+        var dense=tabs.Single(t=>t.FilePath==densePath);start=Point();SelectTab(dense);dense=active!;await Visible(dense,24);Report("dense-open-visible",start,Point());
+        foreach(var path in small.Take(2)){var tab=tabs.Single(t=>t.FilePath==path);start=Point();SelectTab(tab);await Visible(active!,2);Report("lazy-first-visit-"+Path.GetFileNameWithoutExtension(path),start,Point());}
         Need(tabs.All(t=>t.Started&&!t.RendererExited),"every grouped document opened without renderer exit");
         await Idle("all-tabs-warm-idle",2500);
         start=Point();sw.Restart();strip.Toggle(groupA);var foldMs=sw.Elapsed.TotalMilliseconds;await Task.Delay(250);
         sw.Restart();strip.Toggle(groupA);var unfoldMs=sw.Elapsed.TotalMilliseconds;await Task.Delay(250);
+        // Both headers must be visible even on a small runner desktop: perform
+        // actual reorder while folded, then restore the same expanded state.
+        strip.Toggle(groupA);strip.Toggle(groupB);await Task.Delay(250);strip.Reveal();
         sw.Restart();strip.TestMove(groupB,groupA);var moveMs=sw.Elapsed.TotalMilliseconds;await Task.Delay(250);
+        strip.Toggle(groupA);strip.Toggle(groupB);await Task.Delay(250);strip.Reveal();
         Need(!groupA.Collapsed&&tabs[0].Group==groupB&&tabs.Last().Group==groupA&&tabs.Take(4).All(t=>t.Group==groupB),"group toggle/reorder preserves membership");
         Report("group-toggle-move",start,Point(),new{foldSyncMs=foldMs,unfoldSyncMs=unfoldMs,moveSyncMs=moveMs});
         var switches=new List<double>();start=Point();

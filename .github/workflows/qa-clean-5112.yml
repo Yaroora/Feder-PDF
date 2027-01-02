@@ -23,7 +23,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'pack failed' }
           python tests/packaging/test-package.py
           if ($LASTEXITCODE) { throw 'pack validation failed' }
-          python -c "import zipfile,pathlib;pathlib.Path('baseline-viewer.mjs').write_bytes(zipfile.ZipFile('baseline-site.zip').read('web/viewer.mjs'))"
+          python -c "import zipfile,pathlib;z=zipfile.ZipFile('baseline-site.zip');pathlib.Path('baseline-viewer.mjs').write_bytes(z.read('web/viewer.mjs'));pathlib.Path('baseline-pdf.mjs').write_bytes(z.read('build/pdf.mjs'))"
       - name: Source regressions
         shell: pwsh
         run: |
@@ -51,6 +51,20 @@ jobs:
           if($LASTEXITCODE){throw 'locale fallback failed'}
           node tests/performance/scroll-2-lifecycle.test.cjs baseline-site.zip site.zip
           if($LASTEXITCODE){throw 'thumbnail lifecycle failed'}
+          node tests/cleanup/test-preview-cache-5112.cjs
+          if($LASTEXITCODE){throw 'preview cache failed'}
+          node tests/cleanup/history-lock.test.mjs
+          if($LASTEXITCODE){throw 'history lock failed'}
+          node tests/cleanup/text-object-clipboard.test.mjs
+          if($LASTEXITCODE){throw 'object clipboard failed'}
+          node tests/cleanup/document-owner.test.mjs
+          if($LASTEXITCODE){throw 'document identity failed'}
+          node tests/cleanup/gesture-settlement.test.mjs
+          if($LASTEXITCODE){throw 'gesture settlement failed'}
+          node tests/cleanup/active-pointer-release.test.mjs
+          if($LASTEXITCODE){throw 'active pointer release failed'}
+          node tests/cleanup/test-save-serialize-5112.cjs baseline-pdf.mjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'save serialization failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
@@ -60,6 +74,16 @@ jobs:
         run: |
           dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
           if ($LASTEXITCODE) { throw 'TEST build failed' }
+      - name: Verify dead legacy UI is absent from production assembly
+        shell: pwsh
+        run: |
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o dist-assembly
+          if($LASTEXITCODE){throw 'Production assembly failed'}
+          .\tests\packaging\verify-legacy-ui-assembly.ps1 -ProductionDll .\dist-assembly\Feder.dll -TestDll .\dist-test\Feder.dll
+          if($LASTEXITCODE){throw 'Legacy UI assembly proof failed'}
+      - name: Critical ordinary save and storage gate
+        shell: pwsh
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-critical -OnlyTasks atomicstorage5112,storage5111,storagebounty5113,textshape5111
       - name: Serial native WebView2 regressions
         shell: pwsh
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-clean-run
@@ -68,13 +92,17 @@ jobs:
         with:
           name: cleanup-native-regression
           path: |
+            qa-critical/**/qa32.log
+            qa-critical/summary.json
             qa-clean-run/**/qa32.log
             qa-clean-run/**/summary.json
             qa-clean-run/**/anchor-results.json
             qa-clean-run/**/adjacent-results.json
+            qa-clean-run/**/reactivate-results.json
+            qa-clean-run/**/thumb-lifecycle-results.json
           if-no-files-found: warn
   compare:
-    if: contains(github.event.head_commit.message, '[benchmark]') || github.event_name == 'workflow_dispatch'
+    if: contains(github.event.head_commit.message, '[benchmark]') || contains(github.event.head_commit.message, '[workload]') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -114,6 +142,7 @@ jobs:
           dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
           if($LASTEXITCODE){throw 'Candidate compile failed'}
       - name: Dense / large trusted zoom A/B (ABBA)
+        if: contains(github.event.head_commit.message, '[benchmark]') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         working-directory: candidate
         run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-ab -Pages 24,1000 -Repeats 2 -SyntheticOnly
@@ -126,9 +155,17 @@ jobs:
         with:
           name: cleanup-zoom-ab
           path: |
-            candidate/qa-ab/**/*.json
+            candidate/qa-ab/metadata.json
+            candidate/qa-ab/summary.json
+            candidate/qa-ab/comparison.json
+            candidate/qa-ab/**/zoom-results.json
             candidate/qa-ab/**/qa32.log
-            candidate/qa-workload/**/*.json
+            candidate/qa-workload/metadata.json
+            candidate/qa-workload/summary.json
+            candidate/qa-workload/comparison.json
+            candidate/qa-workload/**/workload-results.json
+            candidate/qa-workload/**/workload-scroll-main.json
+            candidate/qa-workload/**/workload-scroll-sidebar.json
             candidate/qa-workload/**/qa32.log
           if-no-files-found: warn
   installer-probe:

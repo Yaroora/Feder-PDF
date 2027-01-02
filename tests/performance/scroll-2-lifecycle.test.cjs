@@ -18,7 +18,7 @@ function load(zip){
  const pendingBlobs=[],liveUrls=new Map(),revoked=[],timers=[];let nextUrl=0;
  const URL={createObjectURL(blob){if(!blob)throw Error('null blob');const url='blob:mock-'+(++nextUrl);liveUrls.set(url,blob);return url},revokeObjectURL(url){revoked.push(url);liveUrls.delete(url)}}
  class Elem {
-   constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.style={};this.parentElement=null;this._classes=new Set();
+   constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.style={};this.parentElement=null;this._classes=new Set();this.listeners={};this.offsetWidth=0;this.offsetLeft=this.offsetTop=this.offsetHeight=0;
     this.classList={add:(...cs)=>cs.forEach(c=>this._classes.add(c)),remove:(...cs)=>cs.forEach(c=>this._classes.delete(c)),contains:c=>this._classes.has(c),toggle:(c,b=!this._classes.has(c))=>{b?this._classes.add(c):this._classes.delete(c);return b}};
    }
    append(...nodes){for(const n of nodes){if(n.tag==='fragment'){this.append(...n.children.slice());continue}n.remove();this.children.push(n);n.parentElement=this}}
@@ -29,11 +29,15 @@ function load(zip){
    set className(v){this._classes=new Set(v.split(' '))}
    cloneNode(){const e=new Elem(this.tag);e.attributes={...this.attributes};e._classes=new Set(this._classes);return e}
    set textContent(v){for(const n of this.children)n.parentElement=null;this.children=[]}
-   addEventListener(){} scrollIntoView(){this.scrolled=true}
+   addEventListener(n,f,o={}){(this.listeners[n]??=[]).push({f,signal:o.signal})}
+   emit(n,e={}){e.preventDefault??=()=>{e.prevented=true};e.stopPropagation??=()=>{};for(const {f,signal} of this.listeners[n]||[])if(!signal?.aborted)f(e);return e}
+   listenerCount(n){return (this.listeners[n]||[]).filter(x=>!x.signal?.aborted).length}
+   getBoundingClientRect(){return {left:0,top:0,right:200,bottom:200}}
+   scrollIntoView(){this.scrolled=true}
    getContext(){return {drawImage(){}}}
    toBlob(cb){pendingBlobs.push(cb)}
  }
- const document={createElement:t=>new Elem(t),createDocumentFragment:()=>new Elem('fragment'),activeElement:null};
+ const document={createElement:t=>new Elem(t),createDocumentFragment:()=>new Elem('fragment'),activeElement:null};const window=new Elem('window');const stopEvent=e=>{e.preventDefault();e.stopPropagation()};const getComputedStyle=()=>({getPropertyValue:()=>1});class Menu{};
  const watchScroll=()=>({down:true}),getVisibleElements=({views})=>{const view=views[0];return {first:view,last:view,views:view?[{id:view.id,view,percent:100}]:[],ids:new Set(view?[view.id]:[])}};
  const isValidRotation=r=>Number.isInteger(r)&&r%90===0;
  class RenderableView{};class RenderingCancelledException extends Error{}
@@ -44,11 +48,12 @@ function load(zip){
  ${Viewer}
  const viewport=(scale=1,rotation=0)=>({width:(rotation%180?700:500)*scale,height:(rotation%180?500:700)*scale,scale,rotation,clone(o={}){return viewport(o.scale??this.scale,o.rotation??this.rotation)}});
  const page=(key,rotation=0)=>({key,rotate:rotation,getViewport:({scale=1,rotation:r=rotation}={})=>viewport(scale,r),render(){return {promise:Promise.resolve(),cancel(){}}}});
- function fixture(){const container=new Elem('div'),outer=new Elem('div');outer.append(container);
-   const events=[],rendered=[],queue={getHighestPriority:()=>queue.wanted,renderView:t=>{rendered.push(t);return true},renderHighestPriority:()=>{queue.turns++;return view.forceRendering()},turns:0,wanted:null};
-   const view=new PDFThumbnailViewer({container,eventBus:{dispatch:(n)=>events.push(n),on(){}},linkService:{pagesCount:5,goToPage:n=>events.push('go:'+n)},renderingQueue:queue,manageMenu:{button:new Elem('button')},enableSplitMerge:false});
-   return {view,container,queue,events,rendered}}
- const doc=(num,load)=>({numPages:num,pagesMapper:{},getPage:load,getOptionalContentConfig:()=>Promise.resolve({})});
+ function fixture(merge=false,split=false){const container=new Elem('div'),outer=new Elem('div');outer.append(container);
+   const events=[],rendered=[],dispatched=[],queue={getHighestPriority:()=>queue.wanted,renderView:t=>{rendered.push(t);return true},renderHighestPriority:()=>{queue.turns++;return view.forceRendering()},turns:0,wanted:null};
+   const button=()=>new Elem('button'),node=()=>new Elem('div'),l10n={get:async s=>s,pause(){},resume(){}};
+   const view=new PDFThumbnailViewer({container,eventBus:{dispatch:(n,d)=>{events.push(n);dispatched.push({n,d})},on(){}},linkService:{pagesCount:5,goToPage:n=>events.push('go:'+n)},renderingQueue:queue,l10n,manageMenu:{button:button(),menu:node(),copy:button(),cut:button(),delete:button(),exportSelected:button()},statusBar:{viewsManagerStatusActionLabel:node(),viewsManagerStatusActionDeselectButton:button(),viewsManagerStatusAction:node()},undoBar:{viewsManagerStatusUndo:node(),viewsManagerStatusUndoLabel:node(),viewsManagerStatusUndoButton:button(),viewsManagerStatusUndoCloseButton:button()},waitingBar:{label:node(),container:node()},enableMerge:merge,enableSplitMerge:split});
+   return {view,container,queue,events,rendered,dispatched}}
+ const doc=(num,load)=>({numPages:num,pagesMapper:{pagesNumber:num,hasBeenAltered:()=>false},getPage:load,getOptionalContentConfig:()=>Promise.resolve({})});
  const completeImage=(thumb,key)=>{thumb.setImage({thumbnailCanvas:{width:50},pdfPage:page(key),scale:10})}
  class Main {
   #eventAC=new AbortController();#federPendingPageLoads=new WeakMap();#scaleTimeoutId=null;#scrollTimeoutId=null;
@@ -63,7 +68,7 @@ function load(zip){
   async eager(pdfDocument=this.pdfDocument,signal=this.#eventAC.signal,pagesCount=pdfDocument.numPages){${eager}}
  }
  const mainPage=id=>({id,pdfPage:null,setPdfPage(p){this.pdfPage=p}});
- globalThis.fixture=fixture;globalThis.doc=doc;globalThis.page=page;globalThis.completeImage=completeImage;globalThis.pendingBlobs=pendingBlobs;globalThis.liveUrls=liveUrls;globalThis.revoked=revoked;globalThis.timers=timers;globalThis.Main=Main;globalThis.mainPage=mainPage;
+ globalThis.mockWindow=window;globalThis.fixture=fixture;globalThis.doc=doc;globalThis.page=page;globalThis.completeImage=completeImage;globalThis.pendingBlobs=pendingBlobs;globalThis.liveUrls=liveUrls;globalThis.revoked=revoked;globalThis.timers=timers;globalThis.Main=Main;globalThis.mainPage=mainPage;
  `,c);return c
 }
 const [baseline,candidate]=process.argv.slice(2);assert(baseline&&candidate,'usage: node scroll-2-lifecycle.test.cjs baseline-site.zip candidate-site.zip')
@@ -91,5 +96,8 @@ async function test(name,fn,expected,baselineExpected=null){
  await test('100 main visible-priority requests share one missing-page load and re-evaluate after hydrate',async c=>{const wait=deferred();let loads=0;const doc=c.doc(1,n=>{loads++;return wait.promise}),p=c.mainPage(1),v=new c.Main(doc,[p]);for(let i=0;i<100;i++)v.forceRendering();wait.resolve(c.page('A1'));await tasks();return [loads,v.rendered.length,v.turns]},[1,1,1],[100,100,0])
  await test('main visible hydration after replacement does not hydrate detached page view',async c=>{const wait=deferred(),p=c.mainPage(1),v=new c.Main(c.doc(1,()=>wait.promise),[p]);v.forceRendering();v.replace(c.doc(1,n=>Promise.resolve(c.page('B1'))),[c.mainPage(1)]);wait.resolve(c.page('A1'));await tasks();return [p.pdfPage?.key??null,v.rendered.length]},[null,0],['A1',0])
  await test('main loaded detail callback cannot render a superseded detail view',async c=>{const p=c.mainPage(1);p.pdfPage=c.page('A1');const old={id:1,pageView:p,pdfPage:p.pdfPage},v=new c.Main(c.doc(1,n=>Promise.resolve(c.page('A1'))),[p]);p.detailView=old;v.visible=old;v.forceRendering();p.detailView={id:1,pageView:p,pdfPage:p.pdfPage};await tasks();return v.rendered.length},0,1)
+ await test('external drag reset rejects old drop and accepts a fresh new-document drop',async c=>{const f=c.fixture(true),d=()=>c.doc(2,n=>Promise.resolve(c.page('X'+n)));f.view.setDocument(d());await tasks();const file={type:'application/pdf',bytes:async()=>new Uint8Array([1,2,3])},dataTransfer={items:[{kind:'file',type:'application/pdf'}],files:[file]};f.container.emit('dragenter',{dataTransfer});const dragging=f.container.classList.contains('isDraggingFile');f.view.setDocument(d());await tasks();const reset=f.container.classList.contains('isDraggingFile');f.container.emit('drop',{dataTransfer});await tasks();const stale=f.events.filter(x=>x==='saveandload').length;f.container.emit('dragenter',{dataTransfer});f.container.emit('drop',{dataTransfer});await tasks();return [dragging,reset,stale,f.events.filter(x=>x==='saveandload').length]},[true,false,0,1],[true,true,1,2])
+ await test('drop accepted before asynchronous file read cannot merge into replaced document',async c=>{const f=c.fixture(true),d=()=>c.doc(2,n=>Promise.resolve(c.page('X'+n))),bytes=deferred();f.view.setDocument(d());await tasks();const file={type:'application/pdf',bytes:()=>bytes.promise},dataTransfer={items:[{kind:'file',type:'application/pdf'}],files:[file]};f.container.emit('dragenter',{dataTransfer});f.container.emit('drop',{dataTransfer});f.view.setDocument(d());await tasks();bytes.resolve(new Uint8Array([1,2,3]));await tasks();return f.events.filter(x=>x==='saveandload').length},0,1)
+ await test('pre-threshold pointer controller reset removes global drag suppression; next gesture still releases normally',async c=>{const f=c.fixture(false,true),d=()=>c.doc(2,n=>Promise.resolve(c.page('X'+n)));f.view.setDocument(d());await tasks();const down=()=>f.container.emit('pointerdown',{target:f.view.getThumbnail(0).imageContainer,clientX:0,clientY:0,button:0,pointerId:1,layerX:0,layerY:0});down();const before=c.mockWindow.listenerCount('dragstart');f.view.setDocument(d());await tasks();const after=c.mockWindow.listenerCount('dragstart');down();const fresh=c.mockWindow.listenerCount('dragstart');c.mockWindow.emit('pointerup',{pointerId:1});return [before,after,fresh,c.mockWindow.listenerCount('dragstart')]},[1,0,1,0],[1,1,2,0])
  console.log('SCROLL2 TOTAL '+passed+' pass 0 fail; '+baselineDefects+' reproduced baseline defects/avoidable duplicate work cases')
 })().catch(error=>{console.error(error);process.exitCode=1})

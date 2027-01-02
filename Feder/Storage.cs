@@ -369,9 +369,9 @@ partial class FederWindow {
     }
     string Commit(WriteOperation op,string? validatedHash=null){
         var staged=op.Staged;
-        // Keep one exact staged file handle across header/footer validation,
-        // hashing and replacement. Deny in-place write; delete sharing permits
-        // ReplaceFile and preserves our handle if an external rename races it.
+        // Keep one staged file handle across header/footer and fingerprint
+        // validation. Deny in-place writes during checks; Windows ReplaceFile
+        // requires the replacement-source handle to be closed before use.
         using var stagedGuard=new FileStream(staged,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,FileHashBufferSize);
         var header=new byte[1024];int count=stagedGuard.Read(header);
         if(!Encoding.ASCII.GetString(header,0,count).Contains("%PDF-"))throw new IOException(FederLocale.T("Ungültige PDF. Original unverändert."));
@@ -393,22 +393,6 @@ partial class FederWindow {
         // the same volume. Keep this separate from the verified version copy:
         // an external atomic rename can still race a final path comparison.
         var recovery=Path.Combine(Path.GetDirectoryName(op.Path)!,".Feder-recovery-"+Guid.NewGuid().ToString("N")+".pdf");
-        bool targetVerified=false;
-        string? PreserveIntended(){
-            // The original staged handle still refers to the verified bytes,
-            // even if an external atomic rename replaced its pathname. Only
-            // make this extra copy on a rare ambiguous/conflicting commit.
-            var intended=Path.Combine(Path.GetDirectoryName(op.Path)!,".Feder-intended-recovery-"+Guid.NewGuid().ToString("N")+".pdf");
-            var incomplete=intended+".part";
-            try{
-                stagedGuard.Position=0;
-                using(var output=new FileStream(incomplete,FileMode.CreateNew,FileAccess.Write,FileShare.None,FileHashBufferSize)){
-                    stagedGuard.CopyTo(output);output.Flush(true);
-                }
-                if(Hash(incomplete)!=next)return null;
-                File.Move(incomplete,intended);return intended;
-            }catch{return null;} // Never claim a partial copy is verified or remove it on conflict.
-        }
         try {
 #if TEST
             beforeFinalReplaceCheck?.Invoke();
@@ -422,13 +406,16 @@ partial class FederWindow {
 #if TEST
                 afterFinalReplaceCheck?.Invoke();
 #endif
+                // Native QA proved ReplaceFile rejects a held replacement
+                // source, even with FileShare.Delete. Keep the TARGET guard,
+                // but release the staged-source handle at the last instant.
+                stagedGuard.Dispose();
                 File.Replace(staged,op.Path,recovery);
             }
             // Verify the actual newly replaced pathname too. An external
             // atomic rename of the stage or target can otherwise acknowledge
             // bytes different from the fingerprint we calculated above.
-            targetVerified=Hash(op.Path)==next;
-            if(!targetVerified||Hash(recovery)!=op.Baseline)
+            if(Hash(op.Path)!=next||Hash(recovery)!=op.Baseline)
                 throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
             // The actual preimage is verified and already preserved in bak.
             // A cleanup failure should not make a verified save appear failed.
@@ -439,9 +426,9 @@ partial class FederWindow {
             // roll back over a possible newer edit; preserve both files and
             // expose the exact recovery location instead of acknowledging.
             if(File.Exists(recovery)){
-                if(!targetVerified&&PreserveIntended() is string intended)
-                    throw new IOException(string.Format(FederLocale.T("Dateikonflikt beim Speichern. Die vorherige Datei ist unter {0} und die geprüften Speicherbytes unter {1} gesichert. Bitte Original und Wiederherstellungskopien prüfen."),recovery,intended),ex);
-                throw new IOException(string.Format(FederLocale.T("Dateikonflikt beim Speichern. Die vorherige Datei ist unter {0} gesichert. Bitte Original und Wiederherstellungskopie prüfen."),recovery),ex);
+                // The exact displaced bytes remain recoverable. No success
+                // receipt is sent; the editor keeps its unsaved changes.
+                throw new IOException(string.Format(FederLocale.T("Dateikonflikt beim Speichern. Die vorherige Datei ist unter {0} gesichert. Bitte Original und Wiederherstellungskopie prüfen."),recovery)+" "+FederLocale.T("Die PDF wurde extern geändert. Bitte über „Kopie speichern“ sichern."),ex);
             }
             // A failed replacement must not accumulate duplicate versions.
             try {

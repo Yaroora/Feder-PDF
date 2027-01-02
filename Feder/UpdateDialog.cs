@@ -1,3 +1,5 @@
+#if TEST
+// Historical native-dialog regression only; release updater now uses the inline Feder UI.
 using System.Drawing.Drawing2D;
 
 internal sealed class FederUpdateDialog : Form {
@@ -173,3 +175,4 @@ internal sealed class FederUpdateDialog : Form {
         protected override void Dispose(bool disposing){if(disposing)timer.Dispose();base.Dispose(disposing);}
     }
 }
+#endif

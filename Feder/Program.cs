@@ -48,10 +48,15 @@ internal sealed partial class FederWindow : UserControl {
     }
     void MemoryTarget(bool low){if(IsDisposed||rendererExited||view.CoreWebView2==null)return;try{view.CoreWebView2.MemoryUsageTargetLevel=low?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}catch(System.Runtime.InteropServices.COMException){}}
     internal void DeactivateTool(){if(ready&&!IsDisposed&&!rendererExited){Reply(new{action="deactivate"});MemoryTarget(true);}}
-    internal async void Wake(){
+    internal async void Wake(bool activateRenderer=true){
         if(IsDisposed||startupFailed||rendererExited)return;
         if(started){
-            if(ready){MemoryTarget(false);view.Focus();Reply(new{action="activate"});if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);}
+            if(ready){
+                if(activateRenderer)MemoryTarget(false);
+                view.Focus();
+                if(activateRenderer)Reply(new{action="activate"});
+                if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);
+            }
             return;
         }
         started=true;

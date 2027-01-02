@@ -18,8 +18,8 @@ partial class Desk {
   if(!done)throw new Exception("Thumbnail lifecycle regression exceeded 60s; partial report saved");
   using var doc=JsonDocument.Parse(result);var root=doc.RootElement;var rows=root.GetProperty("results");
   foreach(var row in rows.EnumerateArray())Log((row.GetProperty("pass").GetBoolean()?"PASS":"FAIL")+" THUMB "+row.GetRawText());
-  if(root.GetProperty("error").ValueKind!=JsonValueKind.Null||rows.GetArrayLength()!=15||rows.EnumerateArray().Any(x=>!x.GetProperty("pass").GetBoolean()))throw new Exception("Thumbnail lifecycle QA failed: "+result);
-  Log("THUMB LIFECYCLE TOTAL 15 pass 0 fail");
+  if(root.GetProperty("error").ValueKind!=JsonValueKind.Null||rows.GetArrayLength()!=20||rows.EnumerateArray().Any(x=>!x.GetProperty("pass").GetBoolean()))throw new Exception("Thumbnail lifecycle QA failed: "+result);
+  Log("THUMB LIFECYCLE TOTAL 20 pass 0 fail");
  }
 }
 #endif

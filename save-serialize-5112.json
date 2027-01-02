@@ -1,0 +1,32 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  get serializable() {\n    if (this.#storage.size === 0) {\n      return SerializableEmpty;\n    }\n    const map = new Map(),\n      hash = new MurmurHash3_64(),\n      transfer = [];",
+    "new": "  get serializable() {\n    return this.#serialize(true);\n  }\n  get serializableForSave() {\n    // Save/extract send only the map and transfer list. The rendering cache\n    // hash would stringify every path and text run without being consumed.\n    return this.#serialize(false);\n  }\n  #serialize(includeHash) {\n    if (this.#storage.size === 0) {\n      return SerializableEmpty;\n    }\n    const map = new Map(),\n      hash = includeHash ? new MurmurHash3_64() : null,\n      transfer = [];"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "        hash.update(`${key}:${JSON.stringify(serialized)}`);",
+    "new": "        hash?.update(`${key}:${JSON.stringify(serialized)}`);"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "      map,\n      hash: hash.hexdigest(),\n      transfer\n    } : SerializableEmpty;",
+    "new": "      map,\n      hash: hash?.hexdigest() ?? \"\",\n      transfer\n    } : SerializableEmpty;"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "      map,\n      transfer\n    } = this.annotationStorage.serializable;\n    return this.messageHandler.sendWithPromise(\"SaveDocument\",",
+    "new": "      map,\n      transfer\n    } = this.annotationStorage.serializableForSave;\n    return this.messageHandler.sendWithPromise(\"SaveDocument\","
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    if (this.annotationStorage.size > 0) {\n      const serialized = this.annotationStorage.serializable;\n      let {",
+    "new": "    if (this.annotationStorage.size > 0) {\n      const serialized = this.annotationStorage.serializableForSave;\n      let {"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "      const mapping = this.pagesMapper.getMapping();\n      if (mapping) {\n        const remapped = new Map();\n        for (const [k, v] of map) {",
+    "new": "      const mapping = this.pagesMapper.getMapping();\n      // A live storage can contain only unchanged imported editors. Their\n      // serialization is empty; null is the worker's supported no-edits input.\n      if (mapping && map) {\n        const remapped = new Map();\n        for (const [k, v] of map) {"
+  }
+]

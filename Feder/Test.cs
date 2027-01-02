@@ -121,6 +121,12 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="updaterlease5112"){await TestUpdaterLease5112();
    }else if(task=="richoverride5112"||task=="richoverrideobserve5112"){await TestRichOverrides5112();
    }else if(task=="printcancel5112"){await TestPrintCancel5112();
+   }else if(task=="previewcache5112"){await TestPreviewCache5112();
+   }else if(task=="gesture5112"){await TestGestureSettlement5112();
+   }else if(task=="activepointer5112"){await TestActivePointerRelease5112();
+   }else if(task=="saveserial5112"){await TestSaveSerialize5112();
+   }else if(task=="editintegrity5112"){await TestEditIntegrity5112();
+   }else if(task=="documentowner5112"){await TestDocumentOwner5112();
    }else if(task=="rasterowner5112"){await TestRasterOwner5112();
    }else if(task=="thumblifecycle5112"){await TestThumbLifecycle5112();
    }else if(task=="copyall5112"||task=="copyallobserve5112"){await TestCopyAllIdentity5112();
@@ -153,9 +159,11 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="textdragfocus5111"){await TestTextDragFocus5111();
    }else if(task=="textsafety5111"){await TestTextSafety5111();
    }else if(task=="groupwidths5112"){await TestGroupWidths5112();
+   }else if(task=="reactivate5112"||task=="reactivateobserve5112"){await TestReactivation5112();
    }else if(task=="resource5112"){await TestResourceBudget5112();
    }else if(task=="workload5112"){await TestWorkload5112();
    }else if(task=="filehashcancel5112"){await TestFileHashCancel5112();
+   }else if(task=="session5112"){await TestSession5112();
    }else if(task=="atomicstorage5112"){await TestAtomicStorage5112();
    }else if(task=="fileticket5112"){await TestFileTicket5112();
    }else if(task=="versionprune5112"){await active!.TestVersionPrune5112();
@@ -169,6 +177,7 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="inlineui5108"){await TestIntegratedUi5108();
     }else if(task=="updaterlease5112"){await TestUpdaterLease5112();
    }else if(task=="updatelifecycle5108"){await TestUpdateLifecycle5108();
+    }else if(task=="modalkeys5112"){ await TestModalKeys5112();
     }else if(task=="dialogs5107"){ await TestDialogs5107();
     }else if(task=="languageack5112"){ await TestLanguageAck5112();
     }else if(task=="language5106"){ await TestLanguage5106();

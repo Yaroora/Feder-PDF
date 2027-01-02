@@ -1,6 +1,6 @@
 // Shared in-viewer confirmation and notice dialog. Its content never uses HTML.
 (() => {
-  let active = null;
+  let active = null, activationKey = null;
   const validValue = value => typeof value === 'string' ||
     typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
   const text = value => typeof value === 'string' ? value : '';
@@ -125,18 +125,32 @@
   }
   // Window-level viewer shortcuts must not act on documents through a modal.
   window.addEventListener('keydown', event => {
-    if (!active || !active.dialog.open) return;
+    if (!active || !active.dialog.open) {
+      // A held confirmation key must not activate the newly restored viewer
+      // control after the modal has already closed.
+      if (event.key === activationKey) {event.preventDefault();event.stopImmediatePropagation();}
+      return;
+    }
     if (event.key === 'Escape' && !event.isComposing) {
       event.preventDefault(); event.stopImmediatePropagation();
-      const closeButton=active.dialog.querySelector('.feder-modal-close');closeButton?.click();return;
+      if (!event.repeat && activationKey !== event.key) {
+        activationKey=event.key;const closeButton=active.dialog.querySelector('.feder-modal-close');closeButton?.click();
+      }
+      return;
     }
     if ((event.ctrlKey || event.metaKey || event.altKey) && !active.input?.matches(':focus')) event.preventDefault();
-    if (event.key==='Enter' && event.target instanceof HTMLButtonElement && active.dialog.contains(event.target)) {
-      event.preventDefault();event.target.click();
+    if (['Enter',' '].includes(event.key) && !event.isComposing && event.target instanceof HTMLButtonElement &&
+        active.dialog.contains(event.target) && !event.target.disabled && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      if (!event.repeat && activationKey !== event.key) {activationKey=event.key;event.target.click();}
     }
     // Preserve default focus navigation/typing but stop global document actions.
     event.stopImmediatePropagation();
   }, true);
-  window.addEventListener('keyup', event=>{if(active&&active.dialog.open)event.stopImmediatePropagation()},true);
+  window.addEventListener('keyup', event=>{
+    if(event.key===activationKey){activationKey=null;event.preventDefault();event.stopImmediatePropagation();return;}
+    if(active&&active.dialog.open)event.stopImmediatePropagation();
+  },true);
+  window.addEventListener('blur',()=>{activationKey=null;});
   window.federModal = Object.freeze({ open, close });
 })();
