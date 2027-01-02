@@ -1,0 +1,129 @@
+# Private staging-branch template. Replace placeholders only after final QA is green.
+name: Stage Feder PDF 5.11.2
+on:
+  push:
+    branches: [qa/feder-5.11.2-release]
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      EXPECTED_COMMIT: 'f80cde61c349ca79ea96210b8cb7294209d5d4fb'
+      QA_COMMIT: '2b5eb00366fb26e909788f149b974b7f997126d5'
+      QA_RUN: '53360012545'
+      QA_BRANCH: qa/feder-5.11.2-cleanup
+      EXPECTED_SITE_SHA256: '867ebc33edf5bcedafa28328b37a81bef142a2faed440597e9387a1aad07f9ff'
+      RELEASE_VERSION: '5.11.2'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Validate staging parameters
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:EXPECTED_COMMIT -notmatch '^[0-9a-f]{40}$' -or $env:QA_COMMIT -notmatch '^[0-9a-f]{40}$' -or $env:QA_RUN -notmatch '^[1-9][0-9]*$' -or $env:EXPECTED_SITE_SHA256 -notmatch '^[0-9a-f]{64}$'){throw 'Unfilled release template'}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.EXPECTED_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate exact QA and source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD).Trim() -ne $env:EXPECTED_COMMIT){throw 'Unexpected checkout'}
+          $main=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" | ConvertFrom-Json
+          if($LASTEXITCODE -or $main.object.sha -ne $env:EXPECTED_COMMIT -or $main.object.type -ne 'commit'){throw 'Main changed'}
+          $parent=(git cat-file -p HEAD | Select-String '^parent ').Line
+          if(@($parent).Count -ne 1 -or $parent -ne 'parent f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2'){throw 'Unexpected release commit parent'}
+          $qa=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:QA_RUN" | ConvertFrom-Json
+          if($LASTEXITCODE -or $qa.head_sha -ne $env:QA_COMMIT -or $qa.head_branch -ne $env:QA_BRANCH -or $qa.event -ne 'push' -or $qa.name -ne 'Feder cleanup native QA' -or $qa.status -ne 'completed' -or $qa.conclusion -ne 'success'){throw 'QA gate incomplete'}
+          $jobs=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:QA_RUN/jobs?filter=latest&per_page=100" | ConvertFrom-Json
+          if($LASTEXITCODE){throw 'Cannot read QA jobs'}
+          foreach($name in @('regression','installer-probe')){
+            $job=@($jobs.jobs | Where-Object { $_.name -eq $name })
+            if($job.Count -ne 1 -or $job[0].conclusion -ne 'success'){throw "Required QA job not green: $name"}
+          }
+          $installer=@($jobs.jobs | Where-Object { $_.name -eq 'installer-probe' })[0]
+          foreach($name in @('Run installer mutex probe (no install)','Compile isolated production app and installer')){
+            $step=@($installer.steps | Where-Object { $_.name -eq $name })
+            if($step.Count -ne 1 -or $step[0].conclusion -ne 'success'){throw "Required installer QA step not green: $name"}
+          }
+          $regression=@($jobs.jobs | Where-Object { $_.name -eq 'regression' })[0]
+          foreach($name in @('Rebuild runtime from tracked sources','Source regressions','Build isolated Windows TEST executable','Verify dead legacy UI is absent from production assembly','Critical ordinary save and storage gate','New focused cleanup gates','Serial native WebView2 regressions')){
+            $step=@($regression.steps | Where-Object { $_.name -eq $name })
+            if($step.Count -ne 1 -or $step[0].conclusion -ne 'success'){throw "Required QA step not green: $name"}
+          }
+          git fetch --no-tags --depth=1 origin $env:QA_COMMIT
+          if($LASTEXITCODE){throw 'Cannot fetch exact QA source'}
+          if((git rev-parse FETCH_HEAD).Trim() -ne $env:QA_COMMIT){throw 'QA source ref mismatch'}
+          # Direct tree-to-tree equality, not three-dot comparison. Only temporary QA workflow differs.
+          $delta=@(git diff --name-only $env:EXPECTED_COMMIT $env:QA_COMMIT)
+          if($LASTEXITCODE -or $delta.Count -ne 1 -or $delta[0] -ne '.github/workflows/qa-clean-5112.yml'){throw 'Release and QA source trees differ'}
+          $qaWorkflow=@(git ls-tree --name-only $env:QA_COMMIT -- .github/workflows/qa-clean-5112.yml)
+          if($LASTEXITCODE -or $qaWorkflow.Count -ne 1){throw 'QA workflow absent from tested source'}
+          $mainWorkflow=@(git ls-tree --name-only HEAD -- .github/workflows/qa-clean-5112.yml)
+          if($LASTEXITCODE -or $mainWorkflow.Count -ne 0){throw 'QA workflow leaked into main'}
+          if((Get-FileHash site.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:EXPECTED_SITE_SHA256){throw 'Packed site mismatch'}
+          [xml]$project=Get-Content -LiteralPath Feder/Feder.csproj
+          if($project.Project.PropertyGroup.Version -ne $env:RELEASE_VERSION){throw 'Version mismatch'}
+          python tests/packaging/test-version.py
+          if($LASTEXITCODE){throw 'Version source mismatch'}
+          python tests/packaging/test-package.py
+          if($LASTEXITCODE){throw 'Bundled site differs from source'}
+      - name: Build and verify release installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          .\build.ps1
+          if($LASTEXITCODE){throw 'Build failed'}
+          if((Get-FileHash site.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:EXPECTED_SITE_SHA256){throw 'Bundle changed during build'}
+          $version=$env:RELEASE_VERSION
+          $app=Join-Path $PWD 'dist/Feder.exe'
+          $asset=Join-Path $PWD ("Feder_PDF_Setup_"+$version+".exe")
+          if((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne ($version+'.0')){throw 'Unexpected app version'}
+          $assembly=[Reflection.Assembly]::LoadFile($asset)
+          $stream=$assembly.GetManifestResourceStream('Feder.exe')
+          if(!$stream){throw 'Missing installer payload'}
+          try{$embedded=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}finally{$stream.Dispose()}
+          $appHash=(Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
+          if($embedded -ne $appHash){throw 'Installer payload differs'}
+          $digest=(Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          $digest+'  '+[IO.Path]::GetFileName($asset) | Set-Content -Encoding ascii SHA256SUMS.txt
+          Write-Output ("Verified application SHA256: "+$appHash.ToLowerInvariant())
+          Write-Output ("Verified embedded application SHA256: "+$embedded.ToLowerInvariant())
+          Write-Output ("Verified installer: "+$digest)
+          Write-Output ("Verified installer bytes: "+(Get-Item -LiteralPath $asset).Length)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Feder-Windows-Installer
+          path: |
+            Feder_PDF_Setup_5.11.2.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Create exact tag and draft
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $main=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" | ConvertFrom-Json
+          if($LASTEXITCODE -or $main.object.sha -ne $env:EXPECTED_COMMIT){throw 'Main changed during build'}
+          $qa=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:QA_RUN" | ConvertFrom-Json
+          if($LASTEXITCODE -or $qa.head_sha -ne $env:QA_COMMIT -or $qa.conclusion -ne 'success'){throw 'QA changed during build'}
+          $tag='v'+$env:RELEASE_VERSION
+          gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$env:EXPECTED_COMMIT" --silent
+          if($LASTEXITCODE){throw 'Tag creation failed; inspect existing tag before retry'}
+          $assetName="Feder_PDF_Setup_"+$env:RELEASE_VERSION+".exe"
+          gh release create $tag $assetName SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title ("Feder PDF "+$env:RELEASE_VERSION) --notes-file RELEASE-NOTES.md
+          if($LASTEXITCODE){throw 'Draft release creation failed'}
+          $draft=gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName,isDraft,isPrerelease,assets,url | ConvertFrom-Json
+          if($LASTEXITCODE -or !$draft.isDraft -or $draft.isPrerelease -or $draft.tagName -ne $tag -or @($draft.assets).Count -ne 2 -or !($draft.assets.name -contains $assetName) -or !($draft.assets.name -contains 'SHA256SUMS.txt')){throw 'Unexpected draft status or assets'}
+          $draft | ConvertTo-Json -Compress
