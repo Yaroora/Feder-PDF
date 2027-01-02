@@ -1,0 +1,53 @@
+name: Feder lazy viewport ablation
+on:
+  push:
+    branches: [qa/feder-lazy-ablation]
+permissions:
+  contents: read
+jobs:
+  ablation:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Build frozen full candidate
+        shell: pwsh
+        run: |
+          if((git rev-parse HEAD^1) -ne 'b08d9d95cd9ba0a1a716ddb49ff375fea29577ff'){throw 'Wrong frozen QA3b parent'}
+          python pack.py
+          if($LASTEXITCODE){throw 'Full pack failed'}
+          if((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'b3f4e2ca9407a8219fdc6a71c1acb81ca792f0afbccdcb046e2523c8c7de8d47'){throw 'Frozen candidate archive differs'}
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-full
+          if($LASTEXITCODE){throw 'Full TEST compile failed'}
+      - name: Build same candidate with only lazy viewport reverted
+        shell: pwsh
+        run: |
+          python tests/performance/ablate-lazy-viewport.py site.zip no-lazy-site.zip --manifest zoom-lazy-viewport-patch.json
+          if($LASTEXITCODE){throw 'Ablation failed exact byte comparison'}
+          Copy-Item -LiteralPath no-lazy-site.zip -Destination site.zip -Force
+          # Fresh generated build intermediates, not the independently published full output.
+          foreach($p in @('Feder/bin','Feder/obj')){if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse -Force}}
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-no-lazy
+          if($LASTEXITCODE){throw 'No-lazy TEST compile failed'}
+      - name: Discard warmup results (100 pages)
+        shell: pwsh
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable .\dist-no-lazy\Feder.exe -CandidateExecutable .\dist-full\Feder.exe -RunRoot .\qa-warmup -Pages 100 -Repeats 1 -SyntheticOnly
+      - name: Matched 1,000-page ablation, six alternating runs
+        shell: pwsh
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable .\dist-no-lazy\Feder.exe -CandidateExecutable .\dist-full\Feder.exe -RunRoot .\qa-ab -Pages 1000 -Repeats 3 -SyntheticOnly
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: feder-lazy-ablation-results
+          path: |
+            qa-ab/metadata.json
+            qa-ab/summary.json
+            qa-ab/comparison.json
+            qa-ab/**/qa32.log
+            qa-ab/**/zoom-results.json
+          if-no-files-found: warn
