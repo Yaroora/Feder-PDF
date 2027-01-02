@@ -125,7 +125,7 @@ partial class Desk {
             var phase=JsonDocument.Parse(await large.Run("wwFinish(false)")).RootElement;
             await Wait(async()=>await large.Run(target=="sidebar"?"wwQuiet()":"wwQuiet()&&PDFViewerApplication.pdfViewer._getVisiblePages().views.every(p=>p.view.renderingState===3)")=="true","scroll settle "+target,12000);
             await Task.Delay(300);
-            var final=JsonDocument.Parse(await large.Run("wwFinish()")).RootElement;var after=Metrics();
+            var final=JsonDocument.Parse(await large.Run("wwFinish()")).RootElement;var after=await Metrics();
             Need(final.GetProperty("deliveredWheels").GetInt32()>0&&final.GetProperty("trustedWheels").GetInt32()==final.GetProperty("deliveredWheels").GetInt32()&&Math.Abs(final.GetProperty("wheelSignedDelta").GetDouble()-3840)<.01&&Math.Abs(final.GetProperty("wheelAbsoluteDelta").GetDouble()-3840)<.01,"trusted actual wheel input "+target);
             Need(final.GetProperty("scrollDelta").GetDouble()>100&&final.GetProperty("scrollEvents").GetInt32()>0,"actual scroll movement "+target);
             Need(phase.GetProperty("frames").GetProperty("n").GetInt32()>1&&final.GetProperty("final").GetProperty("visibility").GetString()=="visible"&&final.GetProperty("errors").GetArrayLength()==0,"visible frame sampling and no errors "+target);
