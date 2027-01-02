@@ -116,6 +116,8 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
      Log("100 toggles "+sw.Elapsed.TotalMilliseconds);
      strip.Toggle(g);await Task.Delay(60);Bar("mid33");await Task.Delay(200);Bar("fold32");
      MaximizeOrRestore();Log(WindowState+" "+Bounds);MaximizeOrRestore();Log(WindowState+" "+Bounds);
+   }else if(task=="shellclean5112"){await TestShellClean5112();
+   }else if(task=="rendertail5112"){await TestRenderTail5112();
    }else if(task=="host5111"){await TestHost5111();
    }else if(task=="batchopen5111"){await TestBatchOpen5111();
    }else if(task=="selectionux5111"){await TestSelectionUX5111();

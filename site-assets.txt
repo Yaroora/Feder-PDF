@@ -1,0 +1,18 @@
+# Custom runtime files shipped in site.zip, in addition to the PDF.js archive.
+# Add intentional new runtime assets here, using text (UTF-8 / LF) or binary.
+# Build/test artifacts, private PDFs, temporary files and local editor state
+# must never be included. Vendor resources come only from pdf.zip.
+text web/Lucide-LICENSE
+text web/PDFLib-LICENSE.md
+text web/feder-i18n.js
+text web/feder-locales.json
+text web/feder-modal-ui.css
+text web/feder-modal-ui.js
+text web/feder-update-ui.css
+text web/feder-update-ui.js
+text web/feder-wheel-queue.mjs
+text web/feder.css
+text web/feder.js
+text web/icons.js
+text web/pdf-lib.js
+text web/studio.css

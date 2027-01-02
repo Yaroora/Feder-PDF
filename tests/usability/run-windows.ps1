@@ -11,7 +11,7 @@ $fixtures=Join-Path $root 'fixtures'; New-Item -ItemType Directory -Path $fixtur
 foreach($f in @('make-selection-ux-fixture-5111.cjs','make-text-shape-fixture.cjs','make-tool-through-fixture.cjs','make-ux-mode-fixture.cjs')){
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $fixtures
 }
-foreach($f in @('make-two-blank-pages.cjs','make-zoom-annotation-fixture.cjs')){
+foreach($f in @('make-two-blank-pages.cjs','make-zoom-annotation-fixture.cjs','make-anchor-fixture.cjs')){
  Copy-Item -LiteralPath (Join-Path $repo "tests/performance/$f") -Destination $fixtures
 }
 foreach($f in @('make-group-fixture.cjs','make-render-async-fixture.cjs')){
@@ -41,15 +41,21 @@ $cases=@(
  @{Task='textzoom5113';File='zoom-annotation-5112.pdf';Summary='TEXTZOOM TOTAL'},
  @{Task='arrows5110';File='blank.pdf';Summary='ARROW TOTAL'},
  @{Task='focus5109';File='blank.pdf';Summary='FOCUS TOTAL'},
- @{Task='wheel5112';File='blank.pdf';Summary='WHEEL TOTAL'}
+ @{Task='wheel5112';File='blank.pdf';Summary='WHEEL TOTAL'},
+ @{Task='shellclean5112';File=$null;Summary='SHELL CLEAN TOTAL'},
+ @{Task='rendertail5112';File='tool-through-control-5111.pdf';Summary='RTAIL TOTAL'},
+ @{Task='zoomannotations5112';File='zoom-annotation-5112.pdf';Summary='ZOOMANN TOTAL'},
+ @{Task='zoomanchor5112';File='anchor-fixture-3.pdf';Folder='qa-anchor-integrated';PerfScript='anchor-native-regression.js';Pattern='^ANCHOR COMPLETE (\d+) checks, 0 failures\r?$'},
+ @{Task='adjacentanchor5113';File='anchor-fixture-3.pdf';Folder='qa-adjacent-integrated';PerfScript='adjacent-anchor-probe.js';Pattern='^ADJACENT COMPLETE (\d+) pass 0 fail; runtime errors=0\r?$'}
 )
-$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=11}
+$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=17;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6}
 $results=@()
 foreach($case in $cases){
  $name=$case.Task; $folder=if($case.Folder){$case.Folder}else{"qa-$name"}; $q=Join-Path $root $folder
  New-Item -ItemType Directory -Path $q | Out-Null
  Set-Content -LiteralPath (Join-Path $q 'step32') -Value $name -Encoding ascii
  if($case.Script){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $case.Script) -Destination $q}
+ if($case.PerfScript){Copy-Item -LiteralPath (Join-Path $repo "tests/performance/$($case.PerfScript)") -Destination $q}
  $arg=$null
  if($case.File){$arg=Join-Path $q $case.File;Copy-Item -LiteralPath (Join-Path $fixtures $case.File) -Destination $arg}
  Write-Host "=== $name ==="
@@ -61,7 +67,8 @@ foreach($case in $cases){
  Write-Host $body
  # Exit status alone is not proof: TEST catches exceptions. Require summary,
  # no explicit failure, and actual zero final JS errors.
- $matches=[regex]::Matches($body,'(?m)^'+[regex]::Escape($case.Summary)+'\s+(\d+) pass 0 fail(?:; errors=\[\])?\r?$')
+ $pattern=if($case.Pattern){'(?m)'+$case.Pattern}else{'(?m)^'+[regex]::Escape($case.Summary)+'\s+(\d+) pass 0 fail(?:; errors=\[\])?\r?$'}
+ $matches=[regex]::Matches($body,$pattern)
  $n=if($matches.Count -eq 1){[int]$matches[0].Groups[1].Value}else{0}
  $lines=@($body -split '\r?\n' | Where-Object {$_.Trim().Length -gt 0})
  $countOk=$n -gt 0 -and (!$expected.ContainsKey($name) -or $n -eq $expected[$name])

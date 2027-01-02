@@ -185,7 +185,7 @@ internal sealed partial class Desk:Form {
         };
         FormClosing+=async (_,e)=>{
             if(exiting)return;
-            e.Cancel=true;if(ModalOpen){UpdateCloseFailed();modal?.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));return;}if(checking)return;
+            e.Cancel=true;if(ModalOpen){UpdateCloseFailed();modal?.Completion.TrySetResult(DialogResult.Cancel);return;}if(checking)return;
             checking=true;Enabled=false;
             await Task.Yield();
             try{
@@ -233,8 +233,8 @@ internal sealed partial class Desk:Form {
     }
     internal void SelectTab(FederWindow t,bool retainFold=false){
         if(ModalOpen&&active!=t)return;
-        if(!retainFold&&t.Group!=null)t.Group.Collapsed=false;
         if(!tabs.Contains(t))return;
+        if(!retainFold&&t.Group!=null)t.Group.Collapsed=false;
         if(spare is {StartupFailed:true}||spare is {RendererExited:true})DiscardFailedSpare(spare);
         if(!checking&&t.StartupFailed){
             // The failed control never opened a document. Recreate only this tab

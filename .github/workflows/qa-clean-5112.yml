@@ -1,0 +1,99 @@
+name: Feder cleanup native QA
+on:
+  push:
+    branches: [qa/feder-5.11.2-cleanup]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Rebuild runtime from tracked sources
+        shell: pwsh
+        run: |
+          Copy-Item site.zip baseline-site.zip
+          python pack.py
+          if ($LASTEXITCODE) { throw 'pack failed' }
+          python tests/packaging/test-package.py
+          if ($LASTEXITCODE) { throw 'pack validation failed' }
+          python -c "import zipfile,pathlib;pathlib.Path('baseline-viewer.mjs').write_bytes(zipfile.ZipFile('baseline-site.zip').read('web/viewer.mjs'))"
+      - name: Source regressions
+        shell: pwsh
+        run: |
+          foreach($p in @('text-shape-gating.test.mjs','selection-paste-placement-5111.mjs','host-batch-model.mjs','test-history-token.cjs','test-mode-intent-5111.cjs','test-access-key.cjs','test-mode-focus-intent-5111.cjs','test-signature-storage-5111.cjs')) {
+            node "tests/usability/$p"
+            if($LASTEXITCODE){throw "$p failed"}
+          }
+          node tests/cleanup/input-cleanup.test.mjs
+          if($LASTEXITCODE){throw 'input cleanup failed'}
+          node tests/cleanup/test-render-tail-5112.cjs baseline-viewer.mjs web/viewer.mjs
+          if($LASTEXITCODE){throw 'render tail failed'}
+          node tests/performance/input/run.mjs
+          if($LASTEXITCODE){throw 'wheel input failed'}
+          node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'lazy viewport failed'}
+      - name: Build isolated Windows TEST executable
+        shell: pwsh
+        run: |
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if ($LASTEXITCODE) { throw 'TEST build failed' }
+      - name: Serial native WebView2 regressions
+        shell: pwsh
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-clean-run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cleanup-native-regression
+          path: |
+            qa-clean-run/**/qa32.log
+            qa-clean-run/**/summary.json
+            qa-clean-run/**/anchor-results.json
+            qa-clean-run/**/adjacent-results.json
+          if-no-files-found: warn
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: candidate}
+      - uses: actions/checkout@v4
+        with: {ref: v5.11.1, path: baseline}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Build exact released baseline
+        working-directory: baseline
+        shell: pwsh
+        run: |
+          if((git rev-parse HEAD) -ne 'f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2'){throw 'Baseline mismatch'}
+          if((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6'){throw 'Baseline archive mismatch'}
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Baseline compile failed'}
+      - name: Build cleanup candidate
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          python pack.py
+          if($LASTEXITCODE){throw 'Candidate pack failed'}
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Candidate compile failed'}
+      - name: Real trusted zoom A/B (ABBA)
+        shell: pwsh
+        working-directory: candidate
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-ab -Pages 300 -Repeats 2 -SyntheticOnly
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cleanup-zoom-ab
+          path: |
+            candidate/qa-ab/**/*.json
+            candidate/qa-ab/**/qa32.log
+          if-no-files-found: warn

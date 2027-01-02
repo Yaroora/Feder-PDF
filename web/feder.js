@@ -37,7 +37,7 @@ window.addEventListener('keydown',e=>{
  if(cmd){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessage('tab:'+cmd)}
 },true)
 import icons from './icons.js'
-import {createWheelZoomQueue} from './feder-wheel-queue.mjs'
+import {createWheelZoomQueue,createPinchZoomQueue} from './feder-wheel-queue.mjs'
 import './feder-modal-ui.js'
 import './feder-update-ui.js'
 for(const href of ['./feder-modal-ui.css','./feder-update-ui.css']){const css=document.createElement('link');css.rel='stylesheet';css.href=href;document.head.append(css)}
@@ -99,45 +99,38 @@ function pageReady(){
 for(const name of ['pagerendered','pagesloaded','updateviewarea'])app.eventBus.on(name,()=>{if(!loader.hidden)pageReady()})
 // Ordinary Ctrl-wheel input is evaluated in order, but laid out once per frame.
 // A changed pointer origin is flushed first so each anchor keeps its meaning.
-const wheelZoom=createWheelZoomQueue({
- snapshot:()=>({doc:app.pdfDocument,scale:app.pdfViewer?.currentScale,
-  rotation:app.pdfViewer?.pagesRotation,mode:app.pdfViewer?.scrollMode,
-  left:viewer.scrollLeft,top:viewer.scrollTop,
-  allowed:!!app.pdfDocument&&!app.pdfViewer.isInPresentationMode&&
-   document.visibilityState!=='hidden'&&!app.overlayManager.active&&
-   !active&&!cutting&&!objectDrag&&!batchBusy&&!multiDrag&&!textMove&&!textWidthDrag}),
- apply:(factor,origin)=>app.updateZoom(null,factor,origin),
+// Both wheel sources share geometry and gesture guards, including width changes.
+const zoomSnapshot=()=>{const v=app.pdfViewer;return {
+ doc:app.pdfDocument,scale:v?.currentScale,rotation:v?.pagesRotation,mode:v?.scrollMode,
+ page:v?.scrollMode===3?v.currentPageNumber:null,
+ left:viewer.scrollLeft,top:viewer.scrollTop,
+ allowed:!!app.pdfDocument&&!v.isInPresentationMode&&
+  document.visibilityState!=='hidden'&&!app.overlayManager.active&&
+  !active&&!cutting&&!objectDrag&&!batchBusy&&!multiDrag&&!textMove&&!textWidthDrag}}
+const zoomBatchOptions={
+ snapshot:zoomSnapshot,apply:(factor,origin)=>app.updateZoom(null,factor,origin),
  requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:id=>cancelAnimationFrame(id)
-})
-app.federWheelZoom=(ticks,origin)=>{flushPinch();wheelZoom.push(ticks,origin)}
+}
+const wheelZoom=createWheelZoomQueue(zoomBatchOptions)
+const pinchZoom=createPinchZoomQueue(zoomBatchOptions)
+app.federWheelZoom=(ticks,origin)=>{pinchZoom.flush();wheelZoom.push(ticks,origin)}
 // A pointerdown was already hit-tested: never move its page during capture.
 // New editing gestures cancel only the still-unpainted wheel remainder.
-window.addEventListener('pointerdown',()=>{wheelZoom.cancel();cancelPinch()},true)
-window.addEventListener('keydown',()=>wheelZoom.flush(),true)
-window.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)wheelZoom.flush()},true)
-window.addEventListener('blur',()=>wheelZoom.cancel())
-document.addEventListener('visibilitychange',()=>{if(document.hidden)wheelZoom.cancel()})
+window.addEventListener('pointerdown',()=>{wheelZoom.cancel();pinchZoom.cancel()},true)
+window.addEventListener('keydown',()=>{wheelZoom.flush();pinchZoom.flush()},true)
+window.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey){wheelZoom.flush();pinchZoom.flush()}},true)
+window.addEventListener('blur',()=>{wheelZoom.cancel();pinchZoom.cancel()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden){wheelZoom.cancel();pinchZoom.cancel()}})
 // Native Windows precision touchpads send small Ctrl-wheel deltas, even during momentum scrolling.
-let pinchFrame=0,pinchOrigin,pinchAmount=0,physicalCtrl=false
-function cancelPinch(){
- if(pinchFrame)cancelAnimationFrame(pinchFrame)
- pinchFrame=0;pinchAmount=0
-}
-function flushPinch(){
- if(pinchFrame)cancelAnimationFrame(pinchFrame)
- pinchFrame=0;const d=pinchAmount;pinchAmount=0
- if(d&&app.pdfDocument)app.updateZoom(null,Math.exp(Math.max(-.55,Math.min(.55,d))),pinchOrigin)
-}
+let physicalCtrl=false
 window.addEventListener('keydown',e=>{if(e.key==='Control')physicalCtrl=true},true)
 window.addEventListener('keyup',e=>{if(e.key==='Control')physicalCtrl=false},true)
-window.addEventListener('blur',()=>{physicalCtrl=false;pinchAmount=0})
+window.addEventListener('blur',()=>{physicalCtrl=false})
 window.addEventListener('wheel',e=>{
  if((!viewer.contains(e.target)&&!e.target.closest?.('#multiBox,#objectBox'))||!e.ctrlKey||e.deltaMode!==0||physicalCtrl||Math.abs(e.deltaY)>=100||!app.pdfDocument||!e.deltaY)return
  wheelZoom.flush()
  e.preventDefault();e.stopImmediatePropagation()
- if(active||cutting||objectDrag||batchBusy||multiDrag||textMove||multiDrag||batchBusy)return
- pinchOrigin=[e.clientX,e.clientY];pinchAmount-=e.deltaY/100
- if(!pinchFrame)pinchFrame=requestAnimationFrame(flushPinch)
+ pinchZoom.push(-e.deltaY/100,[e.clientX,e.clientY])
 },{capture:true,passive:false})
 
 function installPageGestures(){
@@ -253,7 +246,19 @@ const clearPageGestures=installPageGestures()
 
 const preferredColor=()=>colors.includes(localStorage.textColor)?localStorage.textColor:colors[11]
 window.federTextColor=preferredColor
-const params=JSON.parse(localStorage.federPens||'{"pen":[0,2],"mark":[6,12]}')
+// Preferences are independent of the document. A missing/corrupt palette must
+// not prevent the viewer from starting, and one invalid field must not discard
+// the other valid settings.
+function loadPenParams(raw){
+ let data
+ try{data=JSON.parse(raw||'null')}catch{}
+ const read=(id,limit,min,max,index,width)=>{
+  const pair=data?.[id],n=Array.isArray(pair)?pair[0]:null,w=Array.isArray(pair)?pair[1]:null
+  return [Number.isInteger(n)&&n>=0&&n<limit?n:index,Number.isFinite(w)&&w>=min&&w<=max?w:width]
+ }
+ return {pen:read('pen',colors.length,1,8,0,2),mark:read('mark',pastels.length,8,24,6,12)}
+}
+const params=loadPenParams(localStorage.federPens)
 let tool='pen',erase=false,rubId=null,dirty=false,rev=0,busy=false,autosave=localStorage.federAuto!=='off',delay,again=false,queuedCopy=false,closing=false,blobFile,docName,job,active=0,cutting=false
 const ink=()=>app.pdfViewer?.annotationEditorMode===15,marker=()=>app.pdfViewer?.annotationEditorMode===9
 let lastSaved=0,autoDue=0,composingText=false
@@ -494,7 +499,9 @@ function focusPanel(preferred){
   (preferred||panelItems()[0]||panel).focus({preventScroll:true})
 }
 function hide(restoreFocus=false){
- const anchor=panelAnchor;panelAnchor=null;panelKeyAction=null;cancelHistory()
+ const anchor=panelAnchor
+ if(!anchor&&!pendingHistory&&!panelKeyAction&&panel.hidden)return
+ panelAnchor=null;panelKeyAction=null;cancelHistory()
  if(anchor)anchor.setAttribute('aria-expanded','false')
  panel.removeAttribute('role');panel.removeAttribute('aria-labelledby');panel.hidden=true
  if(restoreFocus&&anchor?.isConnected&&!anchor.disabled)anchor.focus({preventScroll:true})
@@ -2588,11 +2595,11 @@ function changeStyle(type,value){
 function startObject(e){
  if(!picked||objectDrag)return
  const paths=inkData(picked),c=coordinates(picked)
- objectDrag={ed:picked,paths,c,rect:inkBounds(paths,c),x:e.clientX,y:e.clientY,ctrl:e.ctrlKey,grip:e.target.dataset.grip||'',id:e.pointerId}
+ objectDrag={ed:picked,paths,c,rect:inkBounds(paths,c),x:e.clientX,y:e.clientY,grip:e.target.dataset.grip||'',id:e.pointerId}
  objectDrag.preview=previewNodes([picked],boxUI)
  if(e.isTrusted&&!viewer.hasPointerCapture(e.pointerId))viewer.setPointerCapture(e.pointerId)
 }
-function transformObject(x,y,proportional){
+function transformObject(x,y){
  const g=objectDrag,{paths,c,rect:b,grip:k}=g
  let dx=x-g.x,dy=y-g.y
  if(!g.moved&&Math.hypot(dx,dy)<2)return
@@ -2668,7 +2675,7 @@ for(const kind of ['pointermove','pointerup','pointercancel'])window.addEventLis
  stop(e)
  if(textHover(e)){endObject(true);return}
  objectDrag.final=kind==='pointerup'
- if(kind!=='pointercancel')transformObject(e.clientX,e.clientY,e.ctrlKey||objectDrag.ctrl)
+ if(kind!=='pointercancel')transformObject(e.clientX,e.clientY)
  if(kind!=='pointermove')endObject(kind==='pointercancel')
 },true)
 window.addEventListener('blur',()=>endObject(false))
@@ -2723,9 +2730,9 @@ function activateObject(obj,e,context){
     const p=gesture.last
     if(!gesture.done||p&&Math.hypot(p.clientX-e.clientX,p.clientY-e.clientY)>=2){
      // The original pointer may already be released while PDF.js loads a saved object.
-     startObject({clientX:e.clientX,clientY:e.clientY,ctrlKey:e.ctrlKey,pointerId:e.pointerId,target:e.target,isTrusted:e.isTrusted&&!gesture.done})
+     startObject({clientX:e.clientX,clientY:e.clientY,pointerId:e.pointerId,target:e.target,isTrusted:e.isTrusted&&!gesture.done})
      if(p&&objectDrag){
-      objectDrag.final=gesture.done;transformObject(p.clientX,p.clientY,p.ctrlKey||e.ctrlKey)
+      objectDrag.final=gesture.done;transformObject(p.clientX,p.clientY)
       if(gesture.done)endObject(false)
      }
     }
@@ -2936,19 +2943,6 @@ window.addEventListener('pointerdown',e=>{
  textWidthDrag={ed,grip,doc:app.pdfDocument,id:e.pointerId,x:e.clientX,y:e.clientY,old:ed.federWidth||0,initial,scale,vertical,direction,max:Math.max(24,usable/scale-4)}
  if(e.isTrusted)grip.setPointerCapture(e.pointerId)
 },true)
-for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
- const d=textWidthDrag
- if(!d||d.id!==e.pointerId)return
- const hover=textHover(e)||e.type==='pointermove'&&e.pointerType==='pen'&&!(e.buttons&1)
- if(!hover)stop(e)
- const {ed}=d
- const distance=(d.vertical?e.clientY-d.y:e.clientX-d.x)*d.direction
- if(d.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextWidth();return}
- if(type==='pointercancel'){finishTextWidth(true);return}
- if(!hover&&(Math.abs(distance)>=2||ed.federWidth!==d.old))ed.federSetWidth(Math.round(clamp(d.initial+distance/d.scale,24,d.max)*10)/10)
- if(type==='pointermove'&&!hover)return
- finishTextWidth(false,!hover)
-},true)
 window.addEventListener('pointerdown',e=>{
  const grip=e.target.closest?.('.federTextEdge')
  if(!grip||e.button!==0)return
@@ -2960,11 +2954,24 @@ window.addEventListener('pointerdown',e=>{
 function restoreText(ed,point){
  ;[ed.x,ed.y]=point;ed.fixAndSetPosition();ed.translationDone()
 }
+// Width and position drags are mutually exclusive (each start calls
+// settleTextDrags). Share one hot-path listener per pointer event.
 for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
- const g=textMove
- if(!g||g.id!==e.pointerId)return
+ const d=textWidthDrag?.id===e.pointerId?textWidthDrag:null
+ const g=!d&&textMove?.id===e.pointerId?textMove:null
+ if(!d&&!g)return
  const hover=textHover(e)||e.type==='pointermove'&&e.pointerType==='pen'&&!(e.buttons&1)
  if(!hover)stop(e)
+ if(d){
+  const {ed}=d
+  const distance=(d.vertical?e.clientY-d.y:e.clientX-d.x)*d.direction
+  if(d.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextWidth();return}
+  if(type==='pointercancel'){finishTextWidth(true);return}
+  if(!hover&&(Math.abs(distance)>=2||ed.federWidth!==d.old))ed.federSetWidth(Math.round(clamp(d.initial+distance/d.scale,24,d.max)*10)/10)
+  if(type==='pointermove'&&!hover)return
+  finishTextWidth(false,!hover)
+  return
+ }
  const {ed}=g
  if(g.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextMove();return}
  if(type==='pointercancel'){finishTextMove(true);return}

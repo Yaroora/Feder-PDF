@@ -15,14 +15,19 @@ internal sealed class Strip:Control{
  internal static readonly Color[] Palette=Array.ConvertAll(new[]{"#15191e","#677383","#b7c2ca","#ffffff","#dd293e","#fa7919","#ffdf32","#915026","#34bd53","#087243","#13c9c4","#188be6","#2549ce","#7834ce","#ce38bc","#ff88ac"},ColorTranslator.FromHtml);
  readonly System.Windows.Forms.Timer animation=new(){Interval=15};
  readonly Dictionary<TabGroup,(long start,double from)> motion=new();
- double Openness(TabGroup g){
+ readonly List<TabGroup> expiredMotion=new();
+ double Openness(TabGroup g)=>Openness(g,Environment.TickCount64);
+ double Openness(TabGroup g,long now){
   double target=g.Collapsed?0:1;
   if(!motion.TryGetValue(g,out var m))return target;
-  double t=Math.Min(1,(Environment.TickCount64-m.start)/165.0);
+  double t=Math.Min(1,(now-m.start)/165.0);
   return target+(m.from-target)*Math.Pow(1-t,3);
  }
  readonly Desk desk;
  readonly List<Item> items=new();
+ // Reuse per-layout scratch storage. A single timestamp and factor per
+ // contiguous group keep width/count/paint rectangles in the same frame.
+ readonly List<(TabGroup? g,FederWindow? t,int w,double factor)> layout=new();
  readonly GroupHeaderWidthCache groupWidths=new();
  record Item(Rectangle Box,string Kind,FederWindow? Tab=null,TabGroup? Group=null);
  record TabDrop(FederWindow Anchor,bool After,TabGroup? Group,int MarkerX);
@@ -34,14 +39,17 @@ internal sealed class Strip:Control{
  Point lastClick;
  int U(int n)=>(int)Math.Round(n*DeviceDpi/96.0);
  bool light;
- Color bg=>ColorTranslator.FromHtml(light?"#E9EFED":"#161E23");
- Color fg=>ColorTranslator.FromHtml(light?"#172B29":"#EEF5F3");
- Color muted=>ColorTranslator.FromHtml(light?"#506862":"#ACBEBB");
- Color surface=>ColorTranslator.FromHtml(light?"#FFFFFF":"#202A2E");
- Color line=>ColorTranslator.FromHtml(light?"#D1DFD9":"#36464B");
- Color hoverFill=>ColorTranslator.FromHtml(light?"#E6EFEB":"#2D3B40");
- Color sel=>ColorTranslator.FromHtml(light?"#F4F8F6":"#182226");
- Color accentLine=>ColorTranslator.FromHtml(light?"#166955":"#99E3C9");
+ sealed record StripColors(Color Bg,Color Fg,Color Muted,Color Surface,Color Line,Color Hover,Color Selected,Color Accent);
+ static readonly StripColors darkColors=new(ColorTranslator.FromHtml("#161E23"),ColorTranslator.FromHtml("#EEF5F3"),ColorTranslator.FromHtml("#ACBEBB"),ColorTranslator.FromHtml("#202A2E"),ColorTranslator.FromHtml("#36464B"),ColorTranslator.FromHtml("#2D3B40"),ColorTranslator.FromHtml("#182226"),ColorTranslator.FromHtml("#99E3C9"));
+ static readonly StripColors lightColors=new(ColorTranslator.FromHtml("#E9EFED"),ColorTranslator.FromHtml("#172B29"),ColorTranslator.FromHtml("#506862"),ColorTranslator.FromHtml("#FFFFFF"),ColorTranslator.FromHtml("#D1DFD9"),ColorTranslator.FromHtml("#E6EFEB"),ColorTranslator.FromHtml("#F4F8F6"),ColorTranslator.FromHtml("#166955"));
+ Color bg=>(light?lightColors:darkColors).Bg;
+ Color fg=>(light?lightColors:darkColors).Fg;
+ Color muted=>(light?lightColors:darkColors).Muted;
+ Color surface=>(light?lightColors:darkColors).Surface;
+ Color line=>(light?lightColors:darkColors).Line;
+ Color hoverFill=>(light?lightColors:darkColors).Hover;
+ Color sel=>(light?lightColors:darkColors).Selected;
+ Color accentLine=>(light?lightColors:darkColors).Accent;
  internal void Theme(bool value){
   if(light==value)return;
   light=value;BackColor=bg;Invalidate();
@@ -49,8 +57,10 @@ internal sealed class Strip:Control{
  internal Strip(Desk owner){
   desk=owner;
   animation.Tick+=(_,_)=>{
-   foreach(var g in motion.Keys.ToArray())if(Environment.TickCount64-motion[g].start>=165)motion.Remove(g);
-   if(Environment.TickCount64-slideStart>=160)slides.Clear();if(motion.Count==0&&slides.Count==0)animation.Stop();
+   long now=Environment.TickCount64;
+   foreach(var entry in motion)if(now-entry.Value.start>=165)expiredMotion.Add(entry.Key);
+   foreach(var g in expiredMotion)motion.Remove(g);expiredMotion.Clear();
+   if(slides.Count>0&&now-slideStart>=160)slides.Clear();if(motion.Count==0&&slides.Count==0)animation.Stop();
    Arrange(false);UpdateTabDrop(dragPoint);Invalidate();
   };
   DoubleBuffered=true;Height=U(41);BackColor=bg;
@@ -61,29 +71,29 @@ internal sealed class Strip:Control{
  protected override void Dispose(bool disposing){if(disposing){animation.Dispose();}base.Dispose(disposing);}
  protected override void OnResize(EventArgs e){base.OnResize(e);if(desk!=null)Reveal();}
  void Arrange(bool reveal){
-  items.Clear();
-  var list=new List<(TabGroup? g,FederWindow? t,int w)>();int fixedW=0;double count=0;
-  TabGroup? prev=null;
+  items.Clear();layout.Clear();int fixedW=0;double count=0;
+  TabGroup? prev=null;double previousFactor=1;long now=Environment.TickCount64;
   foreach(var t in desk.tabs){
    var g=t.Group;
    if(g!=null&&prev!=g){
     int w=Math.Clamp(groupWidths.Get(g.Name,Font,DeviceDpi)+U(30),U(62),U(174));
-    list.Add((g,null,w));fixedW+=w;
+    layout.Add((g,null,w,0));fixedW+=w;
    }
-   prev=g;
-   var factor=g==null?1:Openness(g);if(factor>0){list.Add((g,t,0));count+=factor;}
+   var factor=g==null?1:g==prev?previousFactor:Openness(g,now);
+   prev=g;previousFactor=factor;
+   if(factor>0){layout.Add((g,t,0,factor));count+=factor;}
   }
   int cw=U(45),cap=Width-3*cw;
   left=U(32);right=cap-U(68);
   int tabW=(int)Math.Clamp((right-left-fixedW)/Math.Max(count,1),U(119),U(218));
-  int TabSize(TabGroup? group)=>group==null?tabW:(int)Math.Round(tabW*Openness(group));
+  int TabSize(double factor)=>(int)Math.Round(tabW*factor);
   total=fixedW+(int)Math.Round(count*tabW);
   bool scroll=total>right-left;
   if(scroll){left+=U(27);right-=U(26);}
   if(reveal){
    int xx=0;
-   foreach(var v in list){
-    int w=v.t==null?v.w:TabSize(v.g);
+   foreach(var v in layout){
+    int w=v.t==null?v.w:TabSize(v.factor);
     if(v.t==desk.active&&v.t!=null||v.t==null&&v.g?.Collapsed==true&&v.g==desk.active?.Group){
      if(xx<offset)offset=xx;else if(xx+w>offset+right-left)offset=xx+w-right+left;
      break;
@@ -93,8 +103,8 @@ internal sealed class Strip:Control{
   }
   offset=Math.Clamp(offset,0,Math.Max(0,total-right+left));
   int x=left-offset;
-  foreach(var v in list){
-   int w=v.t==null?v.w:TabSize(v.g);
+  foreach(var v in layout){
+   int w=v.t==null?v.w:TabSize(v.factor);
    if(x+w>left&&x<right)items.Add(new Item(new(x,0,w,Height),v.t==null?"group":"tab",v.t,v.g));
    x+=w;
   }
@@ -103,9 +113,13 @@ internal sealed class Strip:Control{
   if(scroll){Icon("left",U(32),U(27));Icon("right",right,U(26));}
   Icon("add",Math.Min(x,right)+(scroll?U(26):0),U(36));
   Icon("min",cap,cw);Icon("max",cap+cw,cw);Icon("quit",cap+2*cw,cw);
+  layout.Clear(); // Keep capacity, not references to tabs that may later close.
  }
  internal void Reveal(){Arrange(true);Invalidate();}
- Item? Hit(Point p)=>items.LastOrDefault(i=>i.Box.Contains(p)&&(i.Kind is not ("tab" or "group")||p.X>=left&&p.X<right));
+ Item? Hit(Point p){
+  for(int i=items.Count-1;i>=0;i--){var item=items[i];if(item.Box.Contains(p)&&(item.Kind is not ("tab" or "group")||p.X>=left&&p.X<right))return item;}
+  return null;
+ }
 #if TEST
  internal Rectangle TestGroupBox(TabGroup g){Arrange(false);return items.First(i=>i.Kind=="group"&&i.Group==g).Box;}
  internal Rectangle TestTabBox(FederWindow t){Arrange(false);return items.First(i=>i.Kind=="tab"&&i.Tab==t).Box;}
@@ -117,6 +131,53 @@ internal sealed class Strip:Control{
   return tabDrop is TabDrop drop?(drop.Group,drop.MarkerX,drop.Group?.Tint()??accentLine):null;
  }
  internal void TestDrop(Point target)=>OnMouseUp(new(MouseButtons.Left,1,target.X,target.Y,0));
+ internal void TestOtherButton(Point target,MouseButtons button,bool pressed){
+  var e=new MouseEventArgs(button,1,target.X,target.Y,0);if(pressed)OnMouseDown(e);else OnMouseUp(e);
+ }
+ // The previous static layout algorithm is a TEST oracle only. Use the same
+ // cached group measurement, viewport, offset and reused destination buffer.
+ void TestLegacyLayout(List<Item> result){
+  result.Clear();
+  var list=new List<(TabGroup? g,FederWindow? t,int w)>();int fixedW=0;double count=0;TabGroup? prev=null;
+  foreach(var t in desk.tabs){
+   var g=t.Group;
+   if(g!=null&&prev!=g){int w=Math.Clamp(groupWidths.Get(g.Name,Font,DeviceDpi)+U(30),U(62),U(174));list.Add((g,null,w));fixedW+=w;}
+   prev=g;var factor=g==null?1:Openness(g);if(factor>0){list.Add((g,t,0));count+=factor;}
+  }
+  int cw=U(45),cap=Width-3*cw,l=U(32),r=cap-U(68);
+  int tabW=(int)Math.Clamp((r-l-fixedW)/Math.Max(count,1),U(119),U(218));
+  int TabSize(TabGroup? group)=>group==null?tabW:(int)Math.Round(tabW*Openness(group));
+  int total=fixedW+(int)Math.Round(count*tabW);bool scroll=total>r-l;
+  if(scroll){l+=U(27);r-=U(26);}
+  int x=l-Math.Clamp(offset,0,Math.Max(0,total-r+l));
+  foreach(var v in list){int w=v.t==null?v.w:TabSize(v.g);if(x+w>l&&x<r)result.Add(new Item(new(x,0,w,Height),v.t==null?"group":"tab",v.t,v.g));x+=w;}
+  void Icon(string kind,int x,int w)=>result.Add(new Item(new(x,0,w,Height),kind));
+  Icon("menu",0,U(32));if(scroll){Icon("left",U(32),U(27));Icon("right",r,U(26));}
+  Icon("add",Math.Min(x,r)+(scroll?U(26):0),U(36));Icon("min",cap,cw);Icon("max",cap+cw,cw);Icon("quit",cap+2*cw,cw);
+ }
+ internal bool TestLayoutParity(){
+  Arrange(false);var legacy=new List<Item>();TestLegacyLayout(legacy);if(!items.SequenceEqual(legacy))return false;
+  for(int x=-1;x<=Width;x++)foreach(int y in new[]{0,Height/2,Height-1}){
+   var p=new Point(x,y);if(Hit(p)!=legacy.LastOrDefault(i=>i.Box.Contains(p)&&(i.Kind is not ("tab" or "group")||p.X>=left&&p.X<right)))return false;
+  }
+  return true;
+ }
+ internal bool TestAnimationWidths(TabGroup g){
+  bool wasCollapsed=g.Collapsed;g.Collapsed=false;motion[g]=(Environment.TickCount64-55,0);
+  try{Arrange(false);var widths=items.Where(i=>i.Tab!=null&&i.Group==g).Select(i=>i.Box.Width).ToArray();return widths.Length>=2&&widths.All(w=>w==widths[0]);}
+  finally{motion.Remove(g);g.Collapsed=wasCollapsed;Arrange(false);}
+ }
+ internal bool TestThemeColors(bool expectedLight){
+  Theme(expectedLight);var actual=new[]{bg,fg,muted,surface,line,hoverFill,sel,accentLine};
+  var expected=expectedLight?new[]{"#E9EFED","#172B29","#506862","#FFFFFF","#D1DFD9","#E6EFEB","#F4F8F6","#166955"}:new[]{"#161E23","#EEF5F3","#ACBEBB","#202A2E","#36464B","#2D3B40","#182226","#99E3C9"};
+  return actual.SequenceEqual(expected.Select(ColorTranslator.FromHtml));
+ }
+ internal (long legacyBytes,long actualBytes,long legacyTicks,long actualTicks) TestLayoutBudget(int count){
+  var legacy=new List<Item>();for(int i=0;i<12;i++){TestLegacyLayout(legacy);Arrange(false);}
+  static (long bytes,long ticks) Measure(Action run,int n){long before=GC.GetAllocatedBytesForCurrentThread(),time=System.Diagnostics.Stopwatch.GetTimestamp();for(int i=0;i<n;i++)run();return (GC.GetAllocatedBytesForCurrentThread()-before,System.Diagnostics.Stopwatch.GetTimestamp()-time);}
+  var a=Measure(()=>TestLegacyLayout(legacy),count);var b=Measure(()=>Arrange(false),count);
+  return (a.bytes,b.bytes,a.ticks,b.ticks);
+ }
  internal Rectangle TestAddBox(){Arrange(false);return items.First(i=>i.Kind=="add").Box;}
  internal void TestFilesDrop(string[] paths,Point p){
   var data=new DataObject();data.SetData(DataFormats.FileDrop,paths);
@@ -193,6 +254,9 @@ internal sealed class Strip:Control{
  }
  protected override void OnMouseLeave(EventArgs e){hover=null;hoverClose=false;Invalidate();}
  protected override void OnMouseDown(MouseEventArgs e){
+  // A secondary button during an existing left-button operation must not
+  // replace its pressed tab, open a menu, or close another tab mid-drag.
+  if(e.Button!=MouseButtons.Left&&(down!=null||dragging||dragFromMax))return;
   var h=Hit(e.Location);
   if(e.Button==MouseButtons.Right){if(h?.Kind=="group")Edit(h.Group!,h.Box.Left);else MenuFor(h?.Tab??desk.active,e.X);return;}
   if(e.Button==MouseButtons.Middle&&h?.Tab!=null){desk.CloseOne(h.Tab);return;}
@@ -214,6 +278,7 @@ internal sealed class Strip:Control{
   if(h.Tab!=null&&e.X<h.Box.Right-U(29)){desk.SelectTab(h.Tab);down=h with {Tab=desk.active};}
  }
  protected override void OnMouseUp(MouseEventArgs e){
+  if(e.Button!=MouseButtons.Left)return;
   dragFromMax=false;var d=down;var h=Hit(e.Location);var drop=dragging&&d?.Tab is FederWindow source?ResolveTabDrop(source,e.Location):null;down=null;tabDrop=null;Capture=false;
   if(dragging){
    dragging=false;
@@ -272,23 +337,23 @@ internal sealed class Strip:Control{
   protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
    if(e.Item.Selected){using var fill=new SolidBrush(over);e.Graphics.FillRectangle(fill,new Rectangle(Point.Empty,e.Item.Size));}
   }
-  protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){using var pen=new Pen(border);ControlPaint.DrawBorder(e.Graphics,e.AffectedBounds,border,ButtonBorderStyle.Solid);}
+  protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)=>ControlPaint.DrawBorder(e.Graphics,e.AffectedBounds,border,ButtonBorderStyle.Solid);
  }
  void MenuFor(FederWindow? t,int x,bool all=false){
   if(t==null)return;
   var menu=Popup();
-  void Add(string text,Action f,Color? color=null){
+  void Add(string text,Action f){
     var b=menu.Items.Add(text.Replace("&","&&"),null,(_,_)=>f());b.ForeColor=fg;b.Padding=new Padding(10,6,10,6);
   }
   Add(FederLocale.T("Neuer Tab    Strg+T"),desk.AddBlank);
   Add(FederLocale.T("Neue Gruppe    Strg+G"),()=>NewGroup(t));
   if(t.Group!=null){Add(FederLocale.T("Gruppe bearbeiten"),()=>Edit(t.Group,x));Add(FederLocale.T("Aus Gruppe lösen"),()=>desk.Assign(t,null));}
   foreach(var group in desk.tabs.Select(v=>v.Group).OfType<TabGroup>().Distinct().Where(v=>v!=t.Group)){
-   Add(FederLocale.T("Zu  ")+group.Name,()=>desk.Assign(t,group),group.Tint());
+   Add(FederLocale.T("Zu  ")+group.Name,()=>desk.Assign(t,group));
   }
   Add(FederLocale.T("Tab schließen    Strg+W"),()=>desk.CloseOne(t));
   Add(FederLocale.T("Tab wieder öffnen"),()=>desk.Shortcut("reopen"));
-  if(all)foreach(var v in desk.tabs)Add((v==desk.active?"✓  ":"    ")+(Path.GetFileName(v.FilePath)??FederLocale.T("Neuer Tab")),()=>desk.SelectTab(v),v.Group?.Tint());
+  if(all)foreach(var v in desk.tabs)Add((v==desk.active?"✓  ":"    ")+(Path.GetFileName(v.FilePath)??FederLocale.T("Neuer Tab")),()=>desk.SelectTab(v));
   menu.Show(this,new Point(x,Height));
  }
  internal void Edit(TabGroup g,int x){
@@ -297,7 +362,7 @@ internal sealed class Strip:Control{
   pop.Location=new Point(Math.Clamp(origin.X,work.Left,work.Right-pop.Width),Math.Min(origin.Y,work.Bottom-pop.Height));
   var name=new TextBox{Text=g.Name,MaxLength=48,BorderStyle=BorderStyle.None,BackColor=pop.BackColor,ForeColor=fg,Font=new Font("Segoe UI",11),Bounds=new Rectangle(U(21),U(20),U(265),U(24))};
   pop.Controls.Add(name);
-  name.TextChanged+=(_,_)=>{if(name.Text.Trim().Length>0)g.Name=name.Text.Trim();Reveal();desk.Schedule();};
+  name.TextChanged+=(_,_)=>{var value=name.Text.Trim();if(value.Length==0||value==g.Name)return;g.Name=value;Reveal();desk.Schedule();};
   pop.Paint+=(_,e)=>{
    var gr=e.Graphics;gr.SmoothingMode=SmoothingMode.AntiAlias;
    using var pen=new Pen(accentLine,Math.Max(1,U(1)));using var box=new GraphicsPath();
@@ -371,7 +436,7 @@ internal sealed class Strip:Control{
    }else if(item.Tab is FederWindow t){
     if(w<U(12)){gr.ResetClip();continue;}
     gr.IntersectClip(r);
-    if(t==desk.active||hot||dragging&&hot)Round(new(x+1,U(4),w-2,Height+U(5)),t==desk.active?sel:hoverFill,U(6));
+    if(t==desk.active||hot)Round(new(x+1,U(4),w-2,Height+U(5)),t==desk.active?sel:hoverFill,U(6));
     else{pen.Color=line;gr.DrawLine(pen,r.Right-1,cy-U(8),r.Right-1,cy+U(8));}
     if(g!=null){using var brush=new SolidBrush(g.Tint());gr.FillRectangle(brush,x,Height-U(3),w,U(2));}
     

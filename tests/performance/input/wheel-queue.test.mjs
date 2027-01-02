@@ -19,4 +19,14 @@ test('blur cancel removes scheduled callback',()=>{const m=make();m.q.push(1,[0,
 test('zero steps neither queue nor apply',()=>{const m=make();m.q.push(0,[0,0]);assert.equal(m.jobs.size,0)});
 test('explicit flush applies before the next input action',()=>{const m=make();m.q.push(2,[0,0]);m.q.flush();assert.equal(m.calls.length,1);m.run();assert.equal(m.calls.length,1)});
 test('5000 deterministic randomized sequences equal PDF.js stepping',()=>{let seed=123456;for(let j=0;j<5000;j++){seed=(seed*1664525+1013904223)>>>0;const base=.1+(seed%249)/10,m=make(base),s=[];for(let i=0;i<20;i++){seed=(seed*1664525+1013904223)>>>0;const t=(seed%9)-4;s.push(t);m.q.push(t,[1,2])}m.run();assert.equal(m.state.scale,expected(base,s))}});
+test('same-origin wheel burst reads scroll geometry once per ingress, plus final RAF',()=>{
+ let reads=0,job=null;const state={doc:{},scale:1,rotation:0,mode:0,page:null,left:0,top:0,allowed:true};
+ const q=createWheelZoomQueue({snapshot:()=>{reads++;return {...state}},apply:()=>{},requestFrame:f=>{job=f;return 1},cancelFrame:()=>{}});
+ for(let i=0;i<100;i++)q.push(1,[0,0]);assert.equal(reads,100);job();assert.equal(reads,101);
+});
+test('single-page replacement at unchanged position invalidates wheel anchor',()=>{
+ let state={doc:{},scale:1,rotation:0,mode:3,page:1,left:0,top:0,allowed:true},jobs=[],calls=0;
+ const q=createWheelZoomQueue({snapshot:()=>({...state}),apply:()=>calls++,requestFrame:f=>{jobs.push(f);return 1},cancelFrame:()=>{}});
+ q.push(1,[0,0]);state.page=2;jobs[0]();assert.equal(calls,0)
+});
 console.log(`${count} tests passed`);

@@ -62,7 +62,7 @@ partial class Desk {
                 }
                 await Task.Delay(80);
             }
-            modal?.Completion.TrySetResult(new ModalResult(DialogResult.Cancel,""));
+            modal?.Completion.TrySetResult(DialogResult.Cancel);
         }
         testLanguagePrompt=true;var languageTask=RequestLanguage(next);await DriveLanguage();await languageTask;testLanguagePrompt=false;
         Check(sawLanguage&&FederLocale.Choice==next&&!restartLanguage,"actual language restart prompt and later");

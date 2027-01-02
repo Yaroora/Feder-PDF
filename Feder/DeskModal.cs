@@ -1,12 +1,11 @@
 using System.Text.Json;
 partial class Desk {
     sealed record ModalAction(string label,string value,bool primary);
-    sealed record ModalResult(DialogResult Choice,string Input);
     sealed class ModalRequest {
         internal string Id=Guid.NewGuid().ToString("N");
         internal FederWindow Tab=null!;
         internal HashSet<string> Allowed=new();
-        internal TaskCompletionSource<ModalResult> Completion=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<DialogResult> Completion=new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource<bool> RendererFailure=new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     ModalRequest? modal;
@@ -16,7 +15,7 @@ partial class Desk {
         // Unblock immediately even if the renderer cannot complete either JS call.
         modal=null;if(!IsDisposed)strip.Enabled=true;
         m.RendererFailure.TrySetResult(true);
-        m.Completion.TrySetResult(new(DialogResult.Cancel,""));
+        m.Completion.TrySetResult(DialogResult.Cancel);
     }
     static async Task ObserveModalTask(Task task){try{await task;}catch{}}
     internal void ReceiveModal(FederWindow source,string json){
@@ -26,8 +25,7 @@ partial class Desk {
             if(r.GetProperty("id").GetString()!=m.Id)return;
             string value=r.GetProperty("value").GetString()??"";
             if(!m.Allowed.Contains(value)||!Enum.TryParse<DialogResult>(value,out var choice))return;
-            string input=r.TryGetProperty("input",out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
-            m.Completion.TrySetResult(new(choice,input));
+            m.Completion.TrySetResult(choice);
         }catch{}
     }
     internal async Task<DialogResult> PromptAsync(string title,string description,string action,DialogResult result,
@@ -49,8 +47,7 @@ partial class Desk {
             string opened=await opening;
             if(request.RendererFailure.Task.IsCompleted)return DialogResult.Cancel;
             if(opened!="true")return FederPrompt.Choose(this,title,description,action,result,secondary,secondaryResult,third,thirdResult);
-            var reply=await request.Completion.Task.WaitAsync(stop.Token);
-            return reply.Choice;
+            return await request.Completion.Task.WaitAsync(stop.Token);
         }catch(OperationCanceledException){return DialogResult.Cancel;}
         catch{return DialogResult.Cancel;}
         finally{
