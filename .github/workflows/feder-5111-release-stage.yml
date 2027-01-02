@@ -1,13 +1,13 @@
-name: Stage Feder PDF 5.11.1
+name: Publish verified Feder PDF 5.11.1
 on:
   push:
     branches: [qa/feder-5.11.1-release]
 permissions:
   contents: read
 jobs:
-  stage:
+  publish:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
       contents: write
       actions: read
@@ -15,62 +15,36 @@ jobs:
       EXPECTED_COMMIT: f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2
       QA_COMMIT: 4493bac502f33fb76e7733a6a50a499ca214ea5d
       QA_RUN: 53344760014
-      EXPECTED_SITE_SHA256: c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6
+      EXPECTED_ASSET_SHA256: 6fbf347e6d77f75bab47bac89f3418da7fbfe497f00c03bcf4854750a257b115
       RELEASE_VERSION: '5.11.1'
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.EXPECTED_COMMIT }}
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-      - name: Validate exact QA and source
+      - name: Verify draft and publish exact release
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          if((git rev-parse HEAD).Trim() -ne $env:EXPECTED_COMMIT){throw 'Unexpected checkout'}
-          $main=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" | ConvertFrom-Json
-          if($LASTEXITCODE -or $main.object.sha -ne $env:EXPECTED_COMMIT){throw 'Main changed'}
-          $qa=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:QA_RUN" | ConvertFrom-Json
-          if($LASTEXITCODE -or $qa.head_sha -ne $env:QA_COMMIT -or $qa.conclusion -ne 'success'){throw 'QA gate incomplete'}
-          if((Get-FileHash site.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:EXPECTED_SITE_SHA256){throw 'Packed site mismatch'}
-          [xml]$project=Get-Content -LiteralPath Feder/Feder.csproj
-          if($project.Project.PropertyGroup.Version -ne $env:RELEASE_VERSION){throw 'Version mismatch'}
-      - name: Build and verify release installer
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          .\build.ps1
-          if($LASTEXITCODE){throw 'Build failed'}
-          $version=$env:RELEASE_VERSION
-          $app=Join-Path $PWD 'dist/Feder.exe'
-          $asset=Join-Path $PWD ("Feder_PDF_Setup_"+$version+".exe")
-          if((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne ($version+'.0')){throw 'Unexpected app version'}
-          $assembly=[Reflection.Assembly]::LoadFile($asset)
-          $stream=$assembly.GetManifestResourceStream('Feder.exe')
-          if(!$stream){throw 'Missing installer payload'}
-          try{$embedded=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}finally{$stream.Dispose()}
-          if($embedded -ne (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash){throw 'Installer payload differs'}
-          $digest=(Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
-          $digest+'  '+[IO.Path]::GetFileName($asset) | Set-Content -Encoding ascii SHA256SUMS.txt
-          Write-Output ("Verified installer: "+$digest)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Feder-Windows-Installer
-          path: |
-            Feder_PDF_Setup_5.11.1.exe
-            SHA256SUMS.txt
-          if-no-files-found: error
-      - name: Create exact tag and draft
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
+          $repo=$env:GITHUB_REPOSITORY
           $tag='v'+$env:RELEASE_VERSION
-          gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$env:EXPECTED_COMMIT" --silent
-          if($LASTEXITCODE){throw 'Tag creation failed; inspect existing tag before retry'}
-          $assetName="Feder_PDF_Setup_"+$env:RELEASE_VERSION+".exe"
-          gh release create $tag $assetName SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title ("Feder PDF "+$env:RELEASE_VERSION) --notes-file RELEASE-NOTES.md
-          if($LASTEXITCODE){throw 'Draft release creation failed'}
-          gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName,isDraft,assets,url
+          $asset='Feder_PDF_Setup_'+$env:RELEASE_VERSION+'.exe'
+          $qa=gh api "repos/$repo/actions/runs/$env:QA_RUN" | ConvertFrom-Json
+          if($LASTEXITCODE -or $qa.head_sha -ne $env:QA_COMMIT -or $qa.conclusion -ne 'success'){throw 'QA gate incomplete'}
+          $ref=gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json
+          if($LASTEXITCODE -or $ref.object.sha -ne $env:EXPECTED_COMMIT -or $ref.object.type -ne 'commit'){throw 'Unexpected release tag'}
+          $main=gh api "repos/$repo/git/ref/heads/main" | ConvertFrom-Json
+          if($LASTEXITCODE -or $main.object.sha -ne $env:EXPECTED_COMMIT){throw 'Main changed'}
+          $draft=gh release view $tag --repo $repo --json tagName,isDraft,assets,url | ConvertFrom-Json
+          if($LASTEXITCODE -or !$draft.isDraft -or $draft.tagName -ne $tag){throw 'Expected exact draft'}
+          if(@($draft.assets).Count -ne 2 -or !($draft.assets.name -contains $asset) -or !($draft.assets.name -contains 'SHA256SUMS.txt')){throw 'Unexpected draft assets'}
+          $dir=Join-Path $env:RUNNER_TEMP 'verified-feder-release'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          gh release download $tag --repo $repo --dir $dir --pattern $asset --pattern SHA256SUMS.txt
+          if($LASTEXITCODE){throw 'Draft download failed'}
+          $hash=(Get-FileHash -LiteralPath (Join-Path $dir $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expectedLine=$env:EXPECTED_ASSET_SHA256+'  '+$asset
+          if($hash -ne $env:EXPECTED_ASSET_SHA256 -or (Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS.txt') -Raw).Trim() -ne $expectedLine){throw 'Downloaded installer or checksum differs'}
+          Write-Output ("Verified draft SHA256: "+$hash)
+          gh release edit $tag --repo $repo --draft=false --latest
+          if($LASTEXITCODE){throw 'Publication failed'}
+          $live=gh release view $tag --repo $repo --json tagName,isDraft,isPrerelease,url | ConvertFrom-Json
+          if($LASTEXITCODE -or $live.isDraft -or $live.isPrerelease -or $live.tagName -ne $tag){throw 'Published status could not be verified'}
+          $live | ConvertTo-Json -Compress
