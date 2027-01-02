@@ -114,9 +114,34 @@ check('idle pointer stream has one text handler per event, not two',()=>{
  if(before){const b=runDrag(before,null,events);assert.equal(b.registrations,6);assert.equal(b.invokes,20000);console.log('IDLE text drag registrations',b.registrations,'→',a.registrations,'callbacks',b.invokes,'→',a.invokes,'(10000 model events)')}
  console.log('Synthetic dispatch only; elapsed',elapsed.toFixed(2),'ms, not end-to-end app latency.')
 })
+check('text width/move capture loss settles only the matching released grip',()=>{
+ const source=extract(src,"window.addEventListener('lostpointercapture',e=>{\n if(textWidthDrag?.id","window.addEventListener('pointerdown',e=>{\n const grip=e.target.closest?.('.federTextWidth')")
+ for(const gesture of ['width','move']){
+  let listener,finish=0
+  const grip={isConnected:true,hasPointerCapture:()=>true}
+  const g={id:7,grip},ctx={textWidthDrag:gesture==='width'?g:null,textMove:gesture==='move'?g:null,
+    finishTextWidth(){finish++;ctx.textWidthDrag=null},finishTextMove(){finish++;ctx.textMove=null},
+    window:{addEventListener(type,fn,capture){assert.equal(type,'lostpointercapture');assert.equal(capture,true);listener=fn}}}
+  vm.runInNewContext(source,ctx)
+  listener({pointerId:8,target:grip});listener({pointerId:7,target:{}});assert.equal(finish,0)
+  listener({pointerId:7,target:grip});assert.equal(finish,1)
+  listener({pointerId:7,target:grip});assert.equal(finish,1)
+ }
+})
+if(src.includes("if(e.target===viewer&&textGesture?.id===e.pointerId&&!textGesture.done)cancelTextGesture()")){
+ check('new selected-text lostcapture handler preserves completed early release and cancels only pending matching gesture',()=>{
+  const source=extract(src,"window.addEventListener('lostpointercapture',e=>{\n if(e.target===viewer&&textGesture?.id","window.addEventListener('blur',()=>cancelTextGesture())")
+  let listener,cancel=0;const viewer={},ctx={viewer,textGesture:{id:7,done:false},cancelTextGesture(){cancel++;ctx.textGesture=null},window:{addEventListener(type,fn,capture){assert.equal(type,'lostpointercapture');assert.equal(capture,true);listener=fn}}}
+  vm.runInNewContext(source,ctx);listener({target:viewer,pointerId:8});listener({target:{},pointerId:7});assert.equal(cancel,0)
+  ctx.textGesture.done=true;listener({target:viewer,pointerId:7});assert.equal(cancel,0)
+  ctx.textGesture.done=false;listener({target:viewer,pointerId:7});assert.equal(cancel,1);assert.equal(ctx.textGesture,null)
+ })
+}
 check('unused transformObject parameter and Ctrl state are gone, all production callers use two coordinates',()=>{
  assert.ok(src.includes('function transformObject(x,y){'))
- assert.equal((src.match(/\btransformObject\(/g)||[]).length,3)
+ const settlement=src.includes('function settleObjectDrag(){')
+ assert.equal((src.match(/\btransformObject\(/g)||[]).length,settlement?4:3)
+ if(settlement)assert.ok(src.includes('transformObject(...g.last)'),'capture-loss settlement reuses the exact two-coordinate transform')
  assert.ok(!src.includes('objectDrag.ctrl'))
  assert.ok(src.includes('transformObject(e.clientX,e.clientY)')&&src.includes('transformObject(p.clientX,p.clientY)'))
  assert.ok(src.includes('const factor=clamp(1+(dx*vx+dy*vy)/(vx*vx+vy*vy)'))

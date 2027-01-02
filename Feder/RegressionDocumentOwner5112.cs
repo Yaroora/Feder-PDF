@@ -39,7 +39,7 @@ partial class FederWindow {
    await Run("qaOwnerApp._otherError=()=>Promise.resolve('expected current document error');window.qaOwnerCurrentResult=null;void qaOwnerApp.open({data:new Uint8Array([37,80,68,70,45,49,46,55,10]),filename:'current-invalid.pdf'}).then(()=>qaOwnerCurrentResult='resolved',()=>qaOwnerCurrentResult='rejected')");
    await Wait(async()=>await Js("qaOwnerCurrentResult==='rejected'&&qaOwnerErrors===1&&document.body.classList.contains('start')")&&current==null&&FilePath==null&&baseline==null,"actual current load error dispatches exactly once and resets native association");
    Check(Hash(path)==hash,"obsolete/current failures never change original fixture bytes");
-  }finally{try{await Run("if(window.qaOwnerRealError)qaOwnerApp._otherError=qaOwnerRealError;window.qaOwnerRelease?.()")}catch{}}
+  }finally{try{await Run("if(window.qaOwnerRealError)qaOwnerApp._otherError=qaOwnerRealError;window.qaOwnerRelease?.()");}catch{}}
   File.AppendAllText("qa32.log","DOC OWNER NATIVE TOTAL "+pass+" pass 0 fail\n");
  }
 }
