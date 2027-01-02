@@ -33,7 +33,7 @@ jobs:
           if($LASTEXITCODE){throw 'TEST seam failed'}
           dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
           if($LASTEXITCODE){throw 'Baseline TEST compile failed'}
-      - name: Build same QA4c candidate except test diagnostics
+      - name: Build frozen QA4c candidate plus Sidebar-only resize fix
         shell: pwsh
         working-directory: candidate
         run: |
