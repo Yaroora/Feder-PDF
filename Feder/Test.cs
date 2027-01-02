@@ -121,6 +121,9 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="updaterlease5112"){await TestUpdaterLease5112();
    }else if(task=="richoverride5112"||task=="richoverrideobserve5112"){await TestRichOverrides5112();
    }else if(task=="printcancel5112"){await TestPrintCancel5112();
+   }else if(task=="rasterowner5112"){await TestRasterOwner5112();
+   }else if(task=="thumblifecycle5112"){await TestThumbLifecycle5112();
+   }else if(task=="copyall5112"||task=="copyallobserve5112"){await TestCopyAllIdentity5112();
    }else if(task=="rendertail5112"){await TestRenderTail5112();
    }else if(task=="host5111"){await TestHost5111();
    }else if(task=="batchopen5111"){await TestBatchOpen5111();
@@ -151,6 +154,9 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="textsafety5111"){await TestTextSafety5111();
    }else if(task=="groupwidths5112"){await TestGroupWidths5112();
    }else if(task=="resource5112"){await TestResourceBudget5112();
+   }else if(task=="workload5112"){await TestWorkload5112();
+   }else if(task=="filehashcancel5112"){await TestFileHashCancel5112();
+   }else if(task=="atomicstorage5112"){await TestAtomicStorage5112();
    }else if(task=="fileticket5112"){await TestFileTicket5112();
    }else if(task=="versionprune5112"){await active!.TestVersionPrune5112();
    }else if(task=="memory5112"){await active!.TestMemory5112();
@@ -159,6 +165,7 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="arrows5110"){await TestArrows5110();
    }else if(task=="perf5110"){await TestPerf5110();
    }else if(task=="focus5109"){await TestFocus5109();
+   }else if(task=="updaterfocus5112"){await TestUpdaterFocus5112();
    }else if(task=="inlineui5108"){await TestIntegratedUi5108();
     }else if(task=="updaterlease5112"){await TestUpdaterLease5112();
    }else if(task=="updatelifecycle5108"){await TestUpdateLifecycle5108();

@@ -174,7 +174,9 @@ internal sealed class FederPrompt : Form {
             y+=buttonH;
         }
         foreach(Button b in actions)RoundControl(b,Dip(7,dpi));RoundControl(close,Dip(7,dpi));
-        ClientSize=new Size(width,y+Dip(12,dpi));Invalidate();
+        var size=new Size(width,y+Dip(12,dpi));
+        if(ClientSize!=size)ClientSize=size; // Unchanged layout need not trigger another native resize/DPI query.
+        Invalidate();
     }
     internal static GraphicsPath Round(Rectangle bounds,int radius){
         var p=new GraphicsPath();int d=Math.Min(Math.Min(bounds.Width,bounds.Height),radius*2);

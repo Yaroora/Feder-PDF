@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference='Stop'
 if(!$SyntheticOnly){throw 'Explicit -SyntheticOnly required for the TEST benchmark'}
 if(![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0){throw 'Interactive native desktop required'}
-if(@($Pages|Where-Object {$_ -notin @(100,300,1000)}).Count){throw 'Pages must be 100, 300 or 1000'}
+if(@($Pages|Where-Object {$_ -notin @(24,100,300,1000)}).Count){throw 'Pages must be 24 (dense), 100, 300 or 1000'}
 if($Pages.Count -eq 0 -or @($Pages|Select-Object -Unique).Count -ne $Pages.Count){throw 'Unique page counts required'}
 $executables=@{baseline=(Resolve-Path -LiteralPath $BaselineExecutable).Path;candidate=(Resolve-Path -LiteralPath $CandidateExecutable).Path}
 if($executables.baseline -eq $executables.candidate){throw 'Two isolated TEST builds required'}
@@ -28,14 +28,16 @@ New-Item -ItemType Directory -Path $root|Out-Null
 $fixtures=Join-Path $root 'fixtures';New-Item -ItemType Directory -Path $fixtures|Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'make-zoom-fixtures.cjs') -Destination $fixtures
 if($Pages -contains 1000){Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'make-zoom-1000.cjs') -Destination $fixtures}
+if($Pages -contains 24){Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'make-zoom-dense.cjs') -Destination $fixtures}
 Push-Location $fixtures
 try{
  node make-zoom-fixtures.cjs
  if($LASTEXITCODE){throw 'Mixed PDF fixture generator failed'}
  if($Pages -contains 1000){node make-zoom-1000.cjs;if($LASTEXITCODE){throw '1000-page fixture failed'}}
+ if($Pages -contains 24){node make-zoom-dense.cjs;if($LASTEXITCODE){throw 'Dense raster/vector fixture failed'}}
 }finally{Pop-Location}
 $meta=@{imageOS=$env:ImageOS;imageVersion=$env:ImageVersion;os=[Environment]::OSVersion.ToString();cpuCount=[Environment]::ProcessorCount;repeats=$Repeats;pages=$Pages;builds=$builds;fixtures=@{}}
-foreach($n in $Pages){$f=Join-Path $fixtures "zoom-$n.pdf";$meta.fixtures["$n"]=@{sha256=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash;bytes=(Get-Item -LiteralPath $f).Length}}
+foreach($n in $Pages){ $fixtureName=if($n -eq 24){'zoom-dense24.pdf'}else{"zoom-$n.pdf"};$f=Join-Path $fixtures $fixtureName;$meta.fixtures["$n"]=@{sha256=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash;bytes=(Get-Item -LiteralPath $f).Length}}
 $meta.profilerSha=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'zoom-profiler.js') -Algorithm SHA256).Hash
 $meta.preloadSha=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'zoom-preload.js') -Algorithm SHA256).Hash
 $runtimePath='HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
@@ -49,7 +51,8 @@ foreach($n in $Pages){
   foreach($label in $order){
    $name="qa-zoom-$n-$label-$i";$q=Join-Path $root $name
    New-Item -ItemType Directory -Path $q|Out-Null
-   Copy-Item -LiteralPath (Join-Path $fixtures "zoom-$n.pdf") -Destination (Join-Path $q 'fixture.pdf')
+   $fixtureName=if($n -eq 24){'zoom-dense24.pdf'}else{"zoom-$n.pdf"}
+   Copy-Item -LiteralPath (Join-Path $fixtures $fixtureName) -Destination (Join-Path $q 'fixture.pdf')
    foreach($f in @('zoom-profiler.js','zoom-preload.js')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $q}
    Set-Content -LiteralPath (Join-Path $q 'step32') -Value 'zoomburst5112' -Encoding ascii
    $log=Join-Path $q 'qa32.log';$results=Join-Path $q 'zoom-results.json'

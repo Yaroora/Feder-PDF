@@ -70,6 +70,17 @@ class Setup:Form{
         link.TargetPath=dest;link.WorkingDirectory=Path.GetDirectoryName(dest);link.IconLocation=dest+",0";link.Save();
     }
     void Reg(string path,string key,string value){Registry.SetValue(@"HKEY_CURRENT_USER\Software\"+path,key,value);}
+    static string InstanceGateName(){using(var process=Process.GetCurrentProcess())return @"Local\FederPDF.Desktop."+process.SessionId;}
+    // Match Desk.Main's lifetime mutex: reject any existing named instance,
+    // keep ownership through all installer changes, and dispose before launch.
+    // The action overload also allows a synthetic test without touching the app.
+    internal static void WithInstallerGate(string name,string busyMessage,Action action){
+        bool first;
+        using(var gate=new System.Threading.Mutex(true,name,out first)){
+            if(!first)throw new IOException(busyMessage);
+            try{action();}finally{gate.ReleaseMutex();}
+        }
+    }
 
     // The app has already saved all documents and authenticated the release
     // asset's SHA-256. Wait for the exact installed process to exit.
@@ -87,9 +98,7 @@ class Setup:Form{
                     if(!old.WaitForExit(60000))throw new IOException("Feder wurde nicht geschlossen.");
                 }
             }}
-            bool first;
-            using(var gate=new System.Threading.Mutex(true,@"Local\FederPDF.Desktop."+Process.GetCurrentProcess().SessionId,out first)){
-                if(!first)throw new IOException("Feder ist bereits wieder geöffnet. Bitte versuche es später.");
+            WithInstallerGate(InstanceGateName(),"Feder ist bereits wieder geöffnet. Bitte versuche es später.",delegate{
                 try{
                     var current=FileVersionInfo.GetVersionInfo(dest);
                     Version oldVersion;
@@ -100,10 +109,14 @@ class Setup:Form{
                     if(newVersion!="5.11.1.0")throw new IOException("Der Installer enthält eine andere Version.");
                     File.Replace(temp,dest,backup);swapped=true;
                     Reg(@"Microsoft\Windows\CurrentVersion\Uninstall\FederPDF","DisplayVersion","5.11.1");
-                }finally{gate.ReleaseMutex();}
-            }
+                }catch{
+                    // Roll back before releasing the app gate, not while a
+                    // newly launched Feder could already be opening documents.
+                    if(swapped){try{File.Replace(backup,dest,null);swapped=false;}catch{}}
+                    throw;
+                }
+            });
         }catch(Exception e){
-            if(swapped){try{File.Replace(backup,dest,null);}catch{}}
             Environment.ExitCode=1;
             FederPrompt.Show("Update fehlgeschlagen. "+e.Message+"\nDeine PDFs wurden nicht vom Installer verändert. Öffne Feder erneut.","Feder PDF",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return;
@@ -113,18 +126,15 @@ class Setup:Form{
 
     void Run(bool update=false){
         try{
-            System.Threading.Mutex busy;
-            if(System.Threading.Mutex.TryOpenExisting(@"Local\FederPDF.Desktop."+Process.GetCurrentProcess().SessionId,out busy)){
-                busy.Dispose();
-                throw new InvalidOperationException("Bitte speichere deine PDFs und schliesse alle Feder-Fenster vor dem Update.");
-            }
+            WithInstallerGate(InstanceGateName(),"Bitte speichere deine PDFs und schliesse alle Feder-Fenster vor dem Update.",delegate{
             install.Enabled=false;install.Text="Installiere …";install.Refresh();
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
             string temp=dest+"."+Guid.NewGuid()+".tmp";
-            using(Stream s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Feder.exe"))
-            using(Stream d=File.Create(temp))s.CopyTo(d);
-            try{if(File.Exists(dest))File.Replace(temp,dest,null);else File.Move(temp,dest);}
-            finally{if(File.Exists(temp))File.Delete(temp);}
+            try{
+                using(Stream s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Feder.exe"))
+                using(Stream d=File.Create(temp))s.CopyTo(d);
+                if(File.Exists(dest))File.Replace(temp,dest,null);else File.Move(temp,dest);
+            }finally{if(File.Exists(temp))File.Delete(temp);}
             string q="\""+dest+"\"";
             Reg(@"Classes\FederPDF.Document","","Feder PDF");
             Reg(@"Classes\FederPDF.Document\shell\open\command","",q+" \"%1\"");
@@ -137,6 +147,7 @@ class Setup:Form{
             string u=@"Microsoft\Windows\CurrentVersion\Uninstall\FederPDF";
             Reg(u,"DisplayName","Feder PDF");Reg(u,"DisplayVersion","5.11.1");Reg(u,"DisplayIcon",q);Reg(u,"UninstallString",q+" --uninstall");
             Shortcut(Environment.SpecialFolder.Programs);if(!update&&desktop.Checked)Shortcut(Environment.SpecialFolder.DesktopDirectory);
+            });
             if(!update){Process.Start(dest);if(defaults.Checked)Process.Start("ms-settings:defaultapps");Close();}
         }catch(Exception e){if(update){Environment.ExitCode=1;return;}FederPrompt.Show(this,e.Message,"Installation fehlgeschlagen");install.Enabled=true;install.Text="Erneut versuchen";}
     }

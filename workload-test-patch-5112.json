@@ -1,0 +1,17 @@
+[
+  {
+    "file": "Feder/Program.cs",
+    "old": "                var name=Path.GetFileName(e.ResultFilePath);\n                using var dlg=new SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(name)+FederLocale.T(\" - bearbeitet.pdf\"),Filter=FederLocale.T(\"PDF-Datei\")+\"|*.pdf\",DefaultExt=\"pdf\",OverwritePrompt=false};\n                if(!name.EndsWith(\".pdf\",StringComparison.OrdinalIgnoreCase)){dlg.Filter=FederLocale.T(\"Alle Dateien\")+\"|*.*\";dlg.FileName=name;dlg.DefaultExt=\"\";}\n                if(dlg.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;saving--;return;}\n                var target=dlg.FileName;",
+    "new": "                string target;\n#if TEST\n                var syntheticCopy=workloadCopyTarget;\n                if(syntheticCopy!=null){\n                    workloadCopyTarget=null;target=RequireWorkloadCopyTarget(syntheticCopy);\n                }else\n#endif\n                {\n                    var name=Path.GetFileName(e.ResultFilePath);\n                    using var dlg=new SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(name)+FederLocale.T(\" - bearbeitet.pdf\"),Filter=FederLocale.T(\"PDF-Datei\")+\"|*.pdf\",DefaultExt=\"pdf\",OverwritePrompt=false};\n                    if(!name.EndsWith(\".pdf\",StringComparison.OrdinalIgnoreCase)){dlg.Filter=FederLocale.T(\"Alle Dateien\")+\"|*.*\";dlg.FileName=name;dlg.DefaultExt=\"\";}\n                    if(dlg.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;saving--;return;}\n                    target=dlg.FileName;\n                }"
+  },
+  {
+    "file": "Feder/Program.cs",
+    "old": "                bool replace=File.Exists(target);if(replace&&!FederPrompt.Ask",
+    "new": "                bool replace=File.Exists(target);\n#if TEST\n                if(syntheticCopy!=null&&replace)throw new IOException(\"Refusing to replace synthetic copy target\");\n#endif\n                if(replace&&!FederPrompt.Ask"
+  },
+  {
+    "file": "Feder/Test.cs",
+    "old": "   }else if(task==\"resource5112\"){await TestResourceBudget5112();",
+    "new": "   }else if(task==\"resource5112\"){await TestResourceBudget5112();\n   }else if(task==\"workload5112\"){await TestWorkload5112();"
+  }
+]

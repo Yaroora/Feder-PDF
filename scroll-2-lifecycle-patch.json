@@ -1,0 +1,147 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "class PDFThumbnailView extends RenderableView {\n  #renderingState = RenderingStates.INITIAL;",
+    "new": "class PDFThumbnailView extends RenderableView {\n  #renderingState = RenderingStates.INITIAL;\n  #federThumbnailEpoch = 0;\n  #federThumbnailBlob = null;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (!imageContainer.classList.contains(\"missingThumbnailImage\")) {\n      thumbnailView.image.replaceWith(this.image.cloneNode(true));\n      thumbnailView.imageContainer.classList.remove(\"missingThumbnailImage\");\n    }\n    return thumbnailView;",
+    "new": "    if (!imageContainer.classList.contains(\"missingThumbnailImage\") && this.#federThumbnailBlob) {\n      // A copied thumbnail needs its own image node and URL ownership. The\n      // underlying Blob is immutable, so no second bitmap encoding is needed.\n      const image = this.image.cloneNode(true);\n      image.src = URL.createObjectURL(this.#federThumbnailBlob);\n      thumbnailView.#federThumbnailBlob = this.#federThumbnailBlob;\n      thumbnailView.image.replaceWith(image);\n      thumbnailView.image = image;\n      image.setAttribute(\"data-l10n-args\", thumbnailView.#getPageL10nArgs());\n      thumbnailView.imageContainer.classList.remove(\"missingThumbnailImage\");\n    }\n    return thumbnailView;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    const url = image.src;\n    if (url) {\n      URL.revokeObjectURL(url);\n      image.src = \"\";\n      imageContainer.removeAttribute(\"data-l10n-id\");\n      imageContainer.removeAttribute(\"data-l10n-args\");\n      imageContainer.classList.add(\"missingThumbnailImage\");\n    }\n  }\n  destroy() {\n    this.reset();\n    this.toggleCurrent(false);\n    this.div.remove();\n  }",
+    "new": "    const url = image.src;\n    this.#federThumbnailBlob = null;\n    if (url) {\n      URL.revokeObjectURL(url);\n      image.removeAttribute(\"src\");\n      imageContainer.removeAttribute(\"data-l10n-id\");\n      imageContainer.removeAttribute(\"data-l10n-args\");\n      imageContainer.classList.add(\"missingThumbnailImage\");\n    }\n  }\n  // The entire sidebar container will be cleared on document replacement;\n  // release resource ownership without recalculating dimensions/removing N nodes.\n  federDispose() {\n    this.cancelRendering();\n    const url = this.image.src;\n    if (url) URL.revokeObjectURL(url);\n    this.image.removeAttribute(\"src\");\n    this.#federThumbnailBlob = null;\n  }\n  destroy() {\n    this.reset();\n    this.toggleCurrent(false);\n    this.div.remove();\n  }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  cancelRendering() {\n    if (this.renderTask) {\n      this.renderTask.cancel();\n      this.renderTask = null;\n    }\n    this.resume = null;\n  }\n  #getPageDrawContext(upscaleFactor = 1) {",
+    "new": "  cancelRendering() {\n    this.#federThumbnailEpoch++;\n    if (this.renderTask) {\n      this.renderTask.cancel();\n      this.renderTask = null;\n    }\n    this.resume = null;\n  }\n  #getPageDrawContext(upscaleFactor = 1) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #convertCanvasToImage(canvas) {\n    if (this.renderingState !== RenderingStates.FINISHED) {\n      throw new Error(\"#convertCanvasToImage: Rendering has not finished.\");\n    }\n    const reducedCanvas = this.#reduceImage(canvas);",
+    "new": "  async #convertCanvasToImage(canvas) {\n    if (this.renderingState !== RenderingStates.FINISHED) {\n      throw new Error(\"#convertCanvasToImage: Rendering has not finished.\");\n    }\n    const epoch = this.#federThumbnailEpoch;\n    const reducedCanvas = this.#reduceImage(canvas);"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    const blob = await promise;\n    image.src = URL.createObjectURL(blob);\n    image.setAttribute(\"data-l10n-id\", \"pdfjs-thumb-page-canvas\");\n    image.setAttribute(\"data-l10n-args\", this.#getPageL10nArgs());\n    imageContainer.classList.remove(\"missingThumbnailImage\");\n  }\n  async draw() {",
+    "new": "    const blob = await promise;\n    if (epoch !== this.#federThumbnailEpoch || image !== this.image || this.renderingState !== RenderingStates.FINISHED) return false;\n    if (!blob) return false; // Do not loop the rendering queue on a failed encoder.\n    const url = URL.createObjectURL(blob);\n    if (image.src) URL.revokeObjectURL(image.src);\n    this.#federThumbnailBlob = blob;\n    image.src = url;\n    image.setAttribute(\"data-l10n-id\", \"pdfjs-thumb-page-canvas\");\n    image.setAttribute(\"data-l10n-args\", this.#getPageL10nArgs());\n    imageContainer.classList.remove(\"missingThumbnailImage\");\n    return true;\n  }\n  async draw() {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.renderingState = RenderingStates.RUNNING;\n    const {\n      canvas,\n      transform\n    } = this.#getPageDrawContext(DRAW_UPSCALE_FACTOR);",
+    "new": "    this.renderingState = RenderingStates.RUNNING;\n    const epoch = this.#federThumbnailEpoch;\n    const {\n      canvas,\n      transform\n    } = this.#getPageDrawContext(DRAW_UPSCALE_FACTOR);"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.renderingState = RenderingStates.FINISHED;\n    await this.#convertCanvasToImage(canvas);\n    this.eventBus.dispatch(\"thumbnailrendered\", {",
+    "new": "    if (epoch !== this.#federThumbnailEpoch || pdfPage !== this.pdfPage) return;\n    this.renderingState = RenderingStates.FINISHED;\n    const imageReady = await this.#convertCanvasToImage(canvas);\n    if (epoch !== this.#federThumbnailEpoch) return;\n    if (!imageReady) { if (error) throw error; return; }\n    this.eventBus.dispatch(\"thumbnailrendered\", {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.renderingState = RenderingStates.FINISHED;\n    this.#convertCanvasToImage(canvas);\n  }\n  #getReducedImageDims(canvas) {",
+    "new": "    this.renderingState = RenderingStates.FINISHED;\n    const epoch = this.#federThumbnailEpoch;\n    this.#convertCanvasToImage(canvas).catch(error => {\n      if (epoch !== this.#federThumbnailEpoch) return;\n      this.renderingState = RenderingStates.INITIAL;\n      console.warn(\"Unable to convert thumbnail image\", error);\n    });\n  }\n  #getReducedImageDims(canvas) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "class PDFThumbnailViewer {\n  static #draggingScaleFactor = 0;",
+    "new": "class PDFThumbnailViewer {\n  static #draggingScaleFactor = 0;\n  #federThumbGeneration = 0;\n  #federThumbJobs = new WeakMap();"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (!thumbnailView) {\n      console.error('scrollThumbnailIntoView: Invalid \"pageNumber\" parameter.');\n      return;\n    }\n    if (pageNumber !== this._currentPageNumber) {",
+    "new": "    if (!thumbnailView) {\n      // Page or label selection can arrive while the first page is loading.\n      if (!this._thumbnails.length && Number.isInteger(pageNumber) && pageNumber >= 1 && pageNumber <= this.pdfDocument.numPages) {\n        this._currentPageNumber = pageNumber;\n        return;\n      }\n      console.error('scrollThumbnailIntoView: Invalid \"pageNumber\" parameter.');\n      return;\n    }\n    if (pageNumber !== this._currentPageNumber) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #resetView() {\n    this._thumbnails = [];\n    this._currentPageNumber = 1;\n    this._pageLabels = null;\n    this._pagesRotation = 0;\n    this.container.textContent = \"\";\n  }\n  setDocument(pdfDocument) {\n    if (this.pdfDocument) {\n      this.#cancelRendering();\n      this.#resetView();\n    }\n    this.pdfDocument = pdfDocument;",
+    "new": "  #resetView() {\n    // Pending delete/cut/undo can retain thumbs outside the current array.\n    // They belong to this discarded document, never to its replacement.\n    const oldThumbnails = new Set([...(this._thumbnails || []), ...(this.#savedThumbnails || []), ...(this.#copiedThumbnails?.values() || [])]);\n    for (const thumbnail of oldThumbnails) thumbnail.federDispose();\n    this.#savedThumbnails = this.#copiedThumbnails = null;\n    this.#deletedPageNumbers = this.#copiedPageNumbers = null;\n    this.#selectedPages = null;\n    this.#isCut = this.#isInPasteMode = false;\n    this.#pagesMapper = null;\n    this.#hasUndoBarVisible = false;\n    this.#toggleBarId++;\n    this.#undoBar?.classList.add(\"hidden\");\n    this.#waitingBar?.container?.classList.add(\"hidden\");\n    this.#dragAC?.abort();\n    this.#dragAC = null;\n    this.#dragMarker?.remove();\n    this.#dragMarker = this.#draggedContainer = null;\n    this.#lastDraggedOverIndex = this.#pageNumberToRemove = NaN;\n    this.#thumbnailsPositions = null;\n    this.container.classList.remove(\"isDragging\", \"pasteMode\");\n    this.#newBadge?.classList.remove(\"hidden\");\n    this._thumbnails = [];\n    this._currentPageNumber = 1;\n    this._pageLabels = null;\n    this._pagesRotation = 0;\n    this.container.textContent = \"\";\n  }\n  setDocument(pdfDocument) {\n    const generation = ++this.#federThumbGeneration;\n    this.#federThumbJobs = new WeakMap();\n    if (this.pdfDocument) {\n      this.#resetView();\n    }\n    this.pdfDocument = pdfDocument;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    firstPagePromise.then(firstPdfPage => {\n      const pagesCount = pdfDocument.numPages;\n      const viewport = firstPdfPage.getViewport({",
+    "new": "    firstPagePromise.then(firstPdfPage => {\n      if (generation !== this.#federThumbGeneration || pdfDocument !== this.pdfDocument) return;\n      const pagesCount = pdfDocument.numPages;\n      const viewport = firstPdfPage.getViewport({"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "        this._thumbnails.push(thumbnail);\n      }\n      this._thumbnails[0]?.setPdfPage(firstPdfPage);\n      const thumbnailView = this._thumbnails[this._currentPageNumber - 1];\n      thumbnailView.toggleCurrent(true);\n      this.container.append(fragment);\n      this.eventBus.dispatch(\"thumbnailsloaded\", {\n        source: this\n      });\n    }).catch(reason => {\n      console.error(\"Unable to initialize thumbnail viewer\", reason);\n    });",
+    "new": "        this._thumbnails.push(thumbnail);\n        if (this._pageLabels) thumbnail.setPageLabel(this._pageLabels[pageNum - 1] ?? null);\n        if (this._pagesRotation) thumbnail.update({rotation:this._pagesRotation});\n      }\n      this._thumbnails[0]?.setPdfPage(firstPdfPage);\n      const thumbnailView = this._thumbnails[this._currentPageNumber - 1];\n      thumbnailView?.toggleCurrent(true);\n      this.container.append(fragment);\n      if (this._currentPageNumber !== 1) this.scrollThumbnailIntoView(this._currentPageNumber);\n      this.eventBus.dispatch(\"thumbnailsloaded\", {\n        source: this\n      });\n    }).catch(reason => {\n      if (generation === this.#federThumbGeneration && pdfDocument === this.pdfDocument) console.error(\"Unable to initialize thumbnail viewer\", reason);\n    });"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #ensurePdfPageLoaded(thumbView) {\n    if (thumbView.pdfPage) {\n      return thumbView.pdfPage;\n    }\n    try {\n      const pdfPage = await this.pdfDocument.getPage(thumbView.id);\n      if (!thumbView.pdfPage) {\n        thumbView.setPdfPage(pdfPage);\n      }\n      return pdfPage;\n    } catch (reason) {\n      console.error(\"Unable to get page for thumb view\", reason);\n      return null;\n    }\n  }",
+    "new": "  #federThumbCurrent(thumbView, job) {\n    return job.generation === this.#federThumbGeneration && job.doc === this.pdfDocument &&\n      thumbView.id === job.pageNumber && this._thumbnails[job.pageNumber - 1] === thumbView;\n  }\n  async #ensurePdfPageLoaded(thumbView, job) {\n    if (thumbView.pdfPage) return thumbView.pdfPage;\n    try {\n      const pdfPage = await job.doc.getPage(job.pageNumber);\n      if (!this.#federThumbCurrent(thumbView, job)) return null;\n      if (!thumbView.pdfPage) thumbView.setPdfPage(pdfPage);\n      return thumbView.pdfPage;\n    } catch (reason) {\n      if (this.#federThumbCurrent(thumbView, job)) console.error(\"Unable to get page for thumb view\", reason);\n      return null;\n    }\n  }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (thumbView) {\n      this.#ensurePdfPageLoaded(thumbView).then(() => {\n        this.renderingQueue.renderView(thumbView);\n      });\n      return true;\n    }\n    return false;\n  }\n  hasStructuralChanges() {",
+    "new": "    if (thumbView && this.pdfDocument) {\n      const pending = this.#federThumbJobs.get(thumbView);\n      if (pending && this.#federThumbCurrent(thumbView, pending)) return true;\n      const job = {doc:this.pdfDocument, generation:this.#federThumbGeneration, pageNumber:thumbView.id, missing:!thumbView.pdfPage};\n      this.#federThumbJobs.set(thumbView, job);\n      this.#ensurePdfPageLoaded(thumbView, job).then(pdfPage => {\n        if (this.#federThumbJobs.get(thumbView) !== job) return;\n        this.#federThumbJobs.delete(thumbView);\n        if (!this.#federThumbCurrent(thumbView, job)) return;\n        // Hydration may complete after scrolling or during a new zoom. Re-run\n        // the real priority queue instead of starting an obsolete thumbnail.\n        if (job.missing && pdfPage) this.renderingQueue.renderHighestPriority();\n        else this.renderingQueue.renderView(thumbView);\n      });\n      return true;\n    }\n    return false;\n  }\n  hasStructuralChanges() {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #updateCurrentPage(currentPageNumber, forceFocus = false) {\n    setTimeout(() => {\n      this.forceRendering();",
+    "new": "  #updateCurrentPage(currentPageNumber, forceFocus = false) {\n    const generation = this.#federThumbGeneration;\n    setTimeout(() => {\n      if (generation !== this.#federThumbGeneration || !this.pdfDocument) return;\n      this.forceRendering();"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      const thumbnail = draggedImage.parentElement;\n      const pointerDownAC = new AbortController();\n      const {\n        signal: pointerDownSignal\n      } = pointerDownAC;",
+    "new": "      const thumbnail = draggedImage.parentElement;\n      const generation = this.#federThumbGeneration;\n      const pointerDownAC = new AbortController();\n      const {\n        signal: pointerDownSignal\n      } = pointerDownAC;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.container.addEventListener(\"pointermove\", ev => {\n        const {\n          clientX: x,\n          clientY: y,\n          pointerId\n        } = ev;\n        if (isNaN(this.#lastDraggedOverIndex)) {",
+    "new": "      this.container.addEventListener(\"pointermove\", ev => {\n        if (generation !== this.#federThumbGeneration) {\n          pointerDownAC.abort();\n          return;\n        }\n        const {\n          clientX: x,\n          clientY: y,\n          pointerId\n        } = ev;\n        if (isNaN(this.#lastDraggedOverIndex)) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this._pagesCapability.promise.then(() => {\n      eventBus.dispatch(\"pagesloaded\", {\n        source: this,\n        pagesCount\n      });\n    }, () => {});",
+    "new": "    this._pagesCapability.promise.then(() => {\n      if (signal.aborted || pdfDocument !== this.pdfDocument) return;\n      eventBus.dispatch(\"pagesloaded\", {\n        source: this,\n        pagesCount\n      });\n    }, () => {});"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    Promise.all([firstPagePromise, permissionsPromise]).then(([firstPdfPage, permissions]) => {\n      if (pdfDocument !== this.pdfDocument) {\n        return;\n      }",
+    "new": "    Promise.all([firstPagePromise, permissionsPromise]).then(([firstPdfPage, permissions]) => {\n      if (signal.aborted || pdfDocument !== this.pdfDocument) {\n        return;\n      }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.#onePageRenderedOrForceFetch(signal).then(async () => {\n        if (pdfDocument !== this.pdfDocument) {\n          return;\n        }",
+    "new": "      this.#onePageRenderedOrForceFetch(signal).then(async () => {\n        if (signal.aborted || pdfDocument !== this.pdfDocument) {\n          return;\n        }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "        for (let pageNum = 2; pageNum <= pagesCount; ++pageNum) {\n          const promise = pdfDocument.getPage(pageNum).then(pdfPage => {\n            const pageView = this._pages[pageNum - 1];\n            if (!pageView.pdfPage) {\n              pageView.setPdfPage(pdfPage);\n            }\n            if (--getPagesLeft === 0) {\n              this._pagesCapability.resolve();\n            }\n          }, reason => {\n            console.error(`Unable to get page ${pageNum} to initialize viewer`, reason);\n            if (--getPagesLeft === 0) {\n              this._pagesCapability.resolve();\n            }\n          });\n          if (pageNum % PagesCountLimit.PAUSE_EAGER_PAGE_INIT === 0) {\n            await promise;\n          }\n        }",
+    "new": "        const pagesCapability = this._pagesCapability;\n        const stillCurrent = () => !signal.aborted && pdfDocument === this.pdfDocument;\n        for (let pageNum = 2; pageNum <= pagesCount; ++pageNum) {\n          if (!stillCurrent()) return;\n          const pageView = this._pages[pageNum - 1];\n          const promise = pdfDocument.getPage(pageNum).then(pdfPage => {\n            if (!stillCurrent()) return;\n            // Page edits may replace/reorder views while an eager request is pending.\n            if (pageView && this._pages[pageNum - 1] === pageView && !pageView.pdfPage) {\n              pageView.setPdfPage(pdfPage);\n            }\n            if (--getPagesLeft === 0) {\n              pagesCapability.resolve();\n            }\n          }, reason => {\n            if (!stillCurrent()) return;\n            console.error(`Unable to get page ${pageNum} to initialize viewer`, reason);\n            if (--getPagesLeft === 0) {\n              pagesCapability.resolve();\n            }\n          });\n          if (pageNum % PagesCountLimit.PAUSE_EAGER_PAGE_INIT === 0) {\n            await promise;\n          }\n        }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    }).catch(reason => {\n      console.error(\"Unable to initialize viewer\", reason);\n      this._pagesCapability.reject(reason);\n    });\n  }\n  onPagesEdited({",
+    "new": "    }).catch(reason => {\n      if (signal.aborted || pdfDocument !== this.pdfDocument) return;\n      console.error(\"Unable to initialize viewer\", reason);\n      this._pagesCapability.reject(reason);\n    });\n  }\n  onPagesEdited({"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "class PDFViewer {\n  #buffer = null;",
+    "new": "class PDFViewer {\n  #buffer = null;\n  #federPendingPageLoads = new WeakMap();"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  _resetView() {\n    this._pages = [];\n    this._currentPageNumber = 1;\n    this._currentScale =",
+    "new": "  _resetView() {\n    this.#federPendingPageLoads = new WeakMap();\n    this._pages = [];\n    this._currentPageNumber = 1;\n    this._currentScale ="
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #ensurePdfPageLoaded(pageView) {\n    if (pageView.pdfPage) {\n      return pageView.pdfPage;\n    }\n    try {\n      const pdfPage = await this.pdfDocument.getPage(pageView.id);\n      if (!pageView.pdfPage) {\n        pageView.setPdfPage(pdfPage);\n      }\n      return pdfPage;\n    } catch (reason) {\n      console.error(\"Unable to get page for page view\", reason);\n      return null;\n    }\n  }",
+    "new": "  #federPageLoadCurrent(pageView, job) {\n    const owner = pageView.pageView || pageView;\n    return !job.signal?.aborted && job.doc === this.pdfDocument &&\n      owner.id === job.pageNumber && this._pages[job.pageNumber - 1] === owner &&\n      (owner === pageView || owner.detailView === pageView);\n  }\n  async #ensurePdfPageLoaded(pageView, job) {\n    if (pageView.pdfPage) return pageView.pdfPage;\n    try {\n      const pdfPage = await job.doc.getPage(job.pageNumber);\n      if (!this.#federPageLoadCurrent(pageView, job)) return null;\n      if (!pageView.pdfPage) pageView.setPdfPage(pdfPage);\n      return pageView.pdfPage;\n    } catch (reason) {\n      if (this.#federPageLoadCurrent(pageView, job)) console.error(\"Unable to get page for page view\", reason);\n      return null;\n    }\n  }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (pageView) {\n      const pdfDocument = this.pdfDocument;\n      this.#ensurePdfPageLoaded(pageView).then(() => {\n        // A page load may finish after a new zoom or a document replacement.\n        if (pdfDocument !== this.pdfDocument) {\n          return;\n        }\n        if (this.isScaleUpdatePending && !this.renderingQueue.printing &&\n            !this._getVisiblePages().ids.has(pageView.id)) {\n          return;\n        }\n        this.renderingQueue.renderView(pageView);\n      });\n      return true;\n    }\n    return false;\n  }\n  get hasEqualPageSizes() {",
+    "new": "    if (pageView && this.pdfDocument) {\n      const owner = pageView.pageView || pageView;\n      const job = {doc:this.pdfDocument, signal:this.#eventAC?.signal, pageNumber:owner.id, missing:!pageView.pdfPage};\n      if (job.missing) {\n        const pending = this.#federPendingPageLoads.get(pageView);\n        if (pending && this.#federPageLoadCurrent(pageView, pending)) return true;\n        this.#federPendingPageLoads.set(pageView, job);\n      }\n      this.#ensurePdfPageLoaded(pageView, job).then(pdfPage => {\n        if (job.missing) {\n          if (this.#federPendingPageLoads.get(pageView) !== job) return;\n          this.#federPendingPageLoads.delete(pageView);\n        }\n        if (!this.#federPageLoadCurrent(pageView, job)) return;\n        if (job.missing && pdfPage) {\n          // Re-evaluate visibility/zoom after hydration; the viewport may have\n          // moved while the page data was loading.\n          this.renderingQueue.renderHighestPriority();\n          return;\n        }\n        if (this.isScaleUpdatePending && !this.renderingQueue.printing &&\n            !this._getVisiblePages().ids.has(owner.id)) return;\n        this.renderingQueue.renderView(pageView);\n      });\n      return true;\n    }\n    return false;\n  }\n  get hasEqualPageSizes() {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #cancelRendering() {\n    for (const thumbnail of this._thumbnails) {\n      thumbnail.cancelRendering();\n    }\n  }\n  setPageLabels(labels) {",
+    "new": "  setPageLabels(labels) {"
+  }
+]

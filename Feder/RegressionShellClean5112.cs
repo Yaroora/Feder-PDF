@@ -32,11 +32,27 @@ partial class Desk {
         Need(costs.actualBytes<costs.legacyBytes,"steady layout allocates less managed memory than prior algorithm");
         Log($"SHELL CLEAN MEASURE 240 native strip arrangements legacyBytes={costs.legacyBytes} actualBytes={costs.actualBytes} legacyTicks={costs.legacyTicks} actualTicks={costs.actualTicks} frequency={System.Diagnostics.Stopwatch.Frequency}");
         using(var prompt=new FederPrompt(this,"QA modal","Native fallback layout","OK",DialogResult.OK,"Cancel",DialogResult.Cancel)){
-            _=prompt.Handle;var bounds=prompt.Controls.Cast<Control>().Select(c=>c.Bounds).ToArray();int reads=prompt.TestDpiReads;
-            prompt.TestArrangePrompt();
-            Need(prompt.TestDpiReads-reads==1&&bounds.SequenceEqual(prompt.Controls.Cast<Control>().Select(c=>c.Bounds)),"native fallback repeat layout reads actual DPI once and preserves every control rectangle");
-            var close=prompt.Controls.OfType<Button>().Single(b=>b.Text=="×");
-            Need(close.Font.Size==13f&&prompt.Controls.OfType<Button>().Where(b=>b!=close).All(b=>b.Font.Size==9.5f),"native dialog retains close and action font sizes");
+            bool Probe(string phase){
+                var controls=prompt.Controls.Cast<Control>().ToArray();var bounds=controls.Select(c=>c.Bounds).ToArray();
+                var size=prompt.ClientSize;int reads=prompt.TestDpiReads;prompt.TestArrangePrompt();
+                var after=controls.Select(c=>c.Bounds).ToArray();
+                Log($"SHELL CLEAN DPI {phase} reads={reads}->{prompt.TestDpiReads} client={size}->{prompt.ClientSize} visible={prompt.Visible} handle={prompt.IsHandleCreated}");
+                for(int i=0;i<controls.Length;i++)Log($"SHELL CLEAN DPI {controls[i].GetType().Name} index={i} rect={bounds[i]}->{after[i]}");
+                return prompt.TestDpiReads-reads==1&&size==prompt.ClientSize&&bounds.SequenceEqual(after);
+            }
+            _=prompt.Handle;Probe("hidden first handle"); // diagnostic for constructor/first-show transitions
+            Exception? probeFailure=null;bool shown=false;
+            prompt.Shown+=(_,_)=>prompt.BeginInvoke(new Action(()=>{
+                try{
+                    shown=true;
+                    Need(Probe("shown stable"),"native fallback repeat layout reads actual DPI once and preserves every control rectangle");
+                    var close=prompt.Controls.OfType<Button>().Single(b=>b.Text=="×");
+                    Need(close.Font.Size==13f&&prompt.Controls.OfType<Button>().Where(b=>b!=close).All(b=>b.Font.Size==9.5f),"native dialog retains close and action font sizes");
+                }catch(Exception ex){probeFailure=ex;}finally{prompt.Close();}
+            }));
+            prompt.Present(this);
+            if(probeFailure!=null)throw probeFailure;
+            Need(shown,"actual native fallback dialog was shown for stable layout probe");
         }
         Need(await first.Run("window.errors.length===0")=="true","no renderer errors through shell interactions");
         Log("SHELL CLEAN TOTAL "+pass+" pass 0 fail");

@@ -44,6 +44,7 @@ internal sealed partial class FederWindow : UserControl {
         desk=owner;FilePath=path;Position=spot;
         Dock=DockStyle.Fill;BackColor=Color.FromArgb(22,30,35);
         Controls.Add(view);
+        Disposed+=(_,_)=>CancelPendingFileHash();
     }
     void MemoryTarget(bool low){if(IsDisposed||rendererExited||view.CoreWebView2==null)return;try{view.CoreWebView2.MemoryUsageTargetLevel=low?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}catch(System.Runtime.InteropServices.COMException){}}
     internal void DeactivateTool(){if(ready&&!IsDisposed&&!rendererExited){Reply(new{action="deactivate"});MemoryTarget(true);}}
@@ -235,13 +236,26 @@ internal sealed partial class FederWindow : UserControl {
         BeginInvoke(new Action(async()=>{
             try{
                 var op=e.DownloadOperation;
-                var name=Path.GetFileName(e.ResultFilePath);
-                using var dlg=new SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(name)+FederLocale.T(" - bearbeitet.pdf"),Filter=FederLocale.T("PDF-Datei")+"|*.pdf",DefaultExt="pdf",OverwritePrompt=false};
-                if(!name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)){dlg.Filter=FederLocale.T("Alle Dateien")+"|*.*";dlg.FileName=name;dlg.DefaultExt="";}
-                if(dlg.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;saving--;return;}
-                var target=dlg.FileName;
+                string target;
+#if TEST
+                var syntheticCopy=workloadCopyTarget;
+                if(syntheticCopy!=null){
+                    workloadCopyTarget=null;target=RequireWorkloadCopyTarget(syntheticCopy);
+                }else
+#endif
+                {
+                    var name=Path.GetFileName(e.ResultFilePath);
+                    using var dlg=new SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(name)+FederLocale.T(" - bearbeitet.pdf"),Filter=FederLocale.T("PDF-Datei")+"|*.pdf",DefaultExt="pdf",OverwritePrompt=false};
+                    if(!name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)){dlg.Filter=FederLocale.T("Alle Dateien")+"|*.*";dlg.FileName=name;dlg.DefaultExt="";}
+                    if(dlg.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;saving--;return;}
+                    target=dlg.FileName;
+                }
                 if(string.Equals(target,current,StringComparison.OrdinalIgnoreCase)){e.Cancel=true;saving--;FederPrompt.Show(desk,FederLocale.T("Zum Speichern im Original Strg+S verwenden."));return;}
-                bool replace=File.Exists(target);if(replace&&!FederPrompt.Ask(desk,FederLocale.T("Datei ersetzen?"),Path.GetFileName(target),FederLocale.T("Ersetzen"),FederLocale.T("Abbrechen"))){e.Cancel=true;saving--;return;}
+                bool replace=File.Exists(target);
+#if TEST
+                if(syntheticCopy!=null&&replace)throw new IOException("Refusing to replace synthetic copy target");
+#endif
+                if(replace&&!FederPrompt.Ask(desk,FederLocale.T("Datei ersetzen?"),Path.GetFileName(target),FederLocale.T("Ersetzen"),FederLocale.T("Abbrechen"))){e.Cancel=true;saving--;return;}
                 string tmp=Path.Combine(Path.GetDirectoryName(target)!,"Feder-"+Guid.NewGuid()+".tmp");
                 e.ResultFilePath=tmp;
                 bool done=false;

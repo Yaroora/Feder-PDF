@@ -5,7 +5,14 @@ export const locale=({de:'de-CH',en:'en-US',fr:'fr-FR',it:'it-IT',es:'es-ES'})[l
 const column=allowed.indexOf(language);
 let rows=[];
 try{const response=await fetch('./feder-locales.json');if(response.ok)rows=await response.json()}catch{}
-const dict=new Map(rows.map(r=>[r[0].trim(),r[column]]));
+// A missing or malformed optional translation must not prevent the viewer
+// module from loading. Keep every valid selected-language row and fall back
+// to the original source for absent keys, including partially valid data.
+const dict=new Map();
+if(Array.isArray(rows))for(const row of rows){
+ if(!Array.isArray(row)||typeof row[0]!=='string'||typeof row[column]!=='string'||!row[0].trim()||!row[column].trim())continue;
+ dict.set(row[0].trim(),row[column]);
+}
 const dyn={
  en:{seconds:'seconds',minute:'minute',minutes:'minutes',page:'Page',of:'of',selected:n=>n===1?'page selected':'pages selected',range:n=>'Enter pages from 1 to '+n+'.',saveAuto:b=>'Save – Autosave '+(b?'on':'off'),last:'Last saved on ',autoOn:'Autosave is on.',autoOff:'Autosave is off.',backup:'Backups on this PC use ',diagnostic:'Recent actions in this tab. No filenames or text contents.'},
  fr:{seconds:'secondes',minute:'minute',minutes:'minutes',page:'Page',of:'sur',selected:n=>n===1?'page sélectionnée':'pages sélectionnées',range:n=>'Saisissez des pages de 1 à '+n+'.',saveAuto:b=>'Enregistrer – Auto '+(b?'actif':'désactivé'),last:'Dernier enregistrement le ',autoOn:'Enregistrement auto actif.',autoOff:'Enregistrement auto désactivé.',backup:'Les sauvegardes sur ce PC occupent ',diagnostic:'Dernières actions de cet onglet. Aucun nom de fichier ni contenu.'},
@@ -27,7 +34,7 @@ export function t(value){
  if((m=s.match(/^Alle Sicherungen auf diesem PC belegen (.+)$/)))return d.backup+m[1];
  if((m=s.match(/^(.+) \(([A-Z0-9]+)\)$/))&&dict.has(m[1]))return dict.get(m[1])+' ('+m[2]+')';
  if(s.includes('Zuletzt gespeichert am ')||s.includes('Autospeichern ist aktiviert.')||s.includes('Autospeichern ist deaktiviert.')){
-   return s.replace('Gespeichert.',dict.get('Gespeichert')+'.').replace('Original speichern (Strg+S)',dict.get('Original speichern (Strg+S)')).replace('Zuletzt gespeichert am ',d.last).replace('Autospeichern ist aktiviert.',d.autoOn).replace('Autospeichern ist deaktiviert.',d.autoOff);
+   return s.replace('Gespeichert.',(dict.get('Gespeichert')??'Gespeichert')+'.').replace('Original speichern (Strg+S)',dict.get('Original speichern (Strg+S)')??'Original speichern (Strg+S)').replace('Zuletzt gespeichert am ',d.last).replace('Autospeichern ist aktiviert.',d.autoOn).replace('Autospeichern ist deaktiviert.',d.autoOff);
  }
  for(const p of prefixes)if(s.startsWith(p.trim())&&dict.has(p.trim()))return dict.get(p.trim()).trimEnd()+' '+s.slice(p.trim().length).trimStart();
  return value;

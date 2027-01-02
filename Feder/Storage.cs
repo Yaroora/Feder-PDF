@@ -8,6 +8,12 @@ partial class FederWindow {
     string? current,baseline;
     long fileLoadGeneration;
     string? pendingFileTicket;
+    CancellationTokenSource? pendingFileHash;
+    void CancelPendingFileHash(){
+        // The accepted request owns/disposes its token source. Reset, close
+        // and renderer exit only cancel obsolete work, never another tab.
+        pendingFileHash?.Cancel();
+    }
     // Exactly one operation owns a staged path and one increment of saving.
     // The worker sees immutable file identities, never mutable UI fields.
     enum WritePhase { Receiving, Committing, Restoring }
@@ -42,11 +48,21 @@ partial class FederWindow {
     Action? beforeFinalReplaceCheck,afterFinalReplaceCheck;
     Func<string,bool>? suppressTestReply;
     Func<Task>? holdBeforeFileHash;
+    Func<Stream,Stream>? fileHashStreamWrapper;
 #endif
     const int FileHashBufferSize=65536;
     static string Hash(string path){
         using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,FileHashBufferSize);
         return Convert.ToHexString(SHA256.HashData(f));
+    }
+    async Task<string> HashFileForLoadAsync(string path,CancellationToken stop){
+        using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,FileHashBufferSize,FileOptions.Asynchronous|FileOptions.SequentialScan);
+        Stream input=file;
+#if TEST
+        input=fileHashStreamWrapper?.Invoke(file)??file;
+#endif
+        try{return Convert.ToHexString(await SHA256.HashDataAsync(input,stop).ConfigureAwait(false));}
+        finally{if(!ReferenceEquals(input,file))input.Dispose();}
     }
     void Reply(object msg){
         if(IsDisposed||rendererExited||view.CoreWebView2==null)return;
@@ -92,10 +108,10 @@ partial class FederWindow {
                 case "checkUpdates": if(desk.active==this) _=desk.CheckUpdates(true);break; case string req when req.StartsWith("language:"): if(desk.active==this)await desk.RequestLanguage(req[9..]);break;
                 case string req when req.StartsWith("limits:"):
                     var numbers=req[7..].Split(',').Select(int.Parse).ToArray();
-                    File.WriteAllText(Limits,JsonSerializer.Serialize(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)}));await Usage();break;
+                    SaveLimits(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)});await Usage();break;
                 case string req when req=="file"||req.StartsWith("file:"):
                     await HandleFileRequest(req,e);break;
-                case "reset":if(!writing){fileLoadGeneration++;pendingFileTicket=null;approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
+                case "reset":if(!writing){fileLoadGeneration++;pendingFileTicket=null;CancelPendingFileHash();approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
                 case "batch":
                     var files=(e??throw new InvalidOperationException()).AdditionalObjects.OfType<CoreWebView2File>().Select(o=>o.Path).Where(p=>p.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)).ToArray();
                     desk.BeginInvoke(new Action(()=>desk.OpenBatch(files,source:this)));break;
@@ -143,6 +159,7 @@ partial class FederWindow {
         if(ticket!=null&&ticket==pendingFileTicket)return;
         string? path=null;
         long generation=0;
+        CancellationTokenSource? loadStop=null;
         bool OwnsFileLoad()=>!IsDisposed&&!rendererExited&&generation==fileLoadGeneration&&string.Equals(current,path,StringComparison.OrdinalIgnoreCase);
         try{
             if(e?.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file||!file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Bitte eine lokale PDF auswählen."));
@@ -159,6 +176,7 @@ partial class FederWindow {
                 return;
             }
             current=path;pendingFileTicket=ticket;generation=++fileLoadGeneration;
+            loadStop=new CancellationTokenSource();pendingFileHash=loadStop;
 #if TEST
             if(holdBeforeFileHash!=null)await holdBeforeFileHash();
 #endif
@@ -166,7 +184,7 @@ partial class FederWindow {
                 if(ticket!=null)Reply(new{action="file-forwarded",ticket});
                 return;
             }
-            var hash=await Task.Run(()=>Hash(path));
+            var hash=await Task.Run(()=>HashFileForLoadAsync(path,loadStop.Token),loadStop.Token);
             if(!OwnsFileLoad()){
                 if(ticket!=null)Reply(new{action="file-forwarded",ticket});
                 return;
@@ -175,12 +193,16 @@ partial class FederWindow {
             // The renderer consumes the exact File object that supplied this
             // native path. A later selection in the same viewer cannot replace it.
             Reply(new{action="load",ticket,spot=Position,saved=File.GetLastWriteTimeUtc(path)});
+        }catch(OperationCanceledException) when(loadStop?.IsCancellationRequested==true){
+            if(ticket!=null)Reply(new{action="file-forwarded",ticket});
         }catch(Exception ex){
             if(generation!=0&&OwnsFileLoad()){current=null;baseline=null;ResetFailedOpen(path!);}
             if(ticket!=null||generation!=0)Reply(new{action="load-error",ticket,message=ex.Message});
             else RequestError(ex);
         }finally{
             if(generation!=0&&generation==fileLoadGeneration)pendingFileTicket=null;
+            if(ReferenceEquals(pendingFileHash,loadStop))pendingFileHash=null;
+            loadStop?.Dispose();
         }
     }
     async Task ValidateRestore(string path){
@@ -284,7 +306,7 @@ partial class FederWindow {
     // An orphaned receive has no producer; a native commit/restore still runs
     // to completion and retains its staged path and saving reservation.
     internal void CancelReceiveOnRendererExit(){
-        approvedRestore=null;AbortReceiving();
+        CancelPendingFileHash();approvedRestore=null;AbortReceiving();
     }
     async Task EndSave(){
         var op=writeOperation;
@@ -336,27 +358,32 @@ partial class FederWindow {
             if(holdBeforeRestoreValidation!=null)await holdBeforeRestoreValidation();
 #endif
             await ValidateRestore(operation.Staged);
-            var next=await Task.Run(()=>{
-                if(Hash(operation.Staged)!=stagedHash)throw new IOException(FederLocale.T("Version wurde während der Prüfung verändert."));
-                return Commit(operation);
-            });
+            // Compare the validated fingerprint in Commit's own guarded hash,
+            // rather than checking once more and then opening the path again.
+            var next=await Task.Run(()=>Commit(operation,stagedHash));
             baseline=next;restored=true;
         }catch(Exception ex){failure=ex.Message;}
         finally{if(op!=null)FinishWrite(op);}
         if(failure!=null)Reply(new{action="restore-error",ticket,message=failure});
         else if(restored&&!IsDisposed)desk.BeginInvoke(new Action(()=>desk.Reload(this)));
     }
-    string Commit(WriteOperation op){
+    string Commit(WriteOperation op,string? validatedHash=null){
         var staged=op.Staged;
-        using(var f=File.OpenRead(staged)){
-            var header=new byte[1024];int count=f.Read(header);
-            if(!Encoding.ASCII.GetString(header,0,count).Contains("%PDF-"))throw new IOException(FederLocale.T("Ungültige PDF. Original unverändert."));
-            f.Seek(-Math.Min(4096,f.Length),SeekOrigin.End);
-            if(!new StreamReader(f).ReadToEnd().Contains("%%EOF"))throw new IOException(FederLocale.T("Unvollständiger Export."));
+        // Keep one exact staged file handle across header/footer validation,
+        // hashing and replacement. Deny in-place write; delete sharing permits
+        // ReplaceFile and preserves our handle if an external rename races it.
+        using var stagedGuard=new FileStream(staged,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,FileHashBufferSize);
+        var header=new byte[1024];int count=stagedGuard.Read(header);
+        if(!Encoding.ASCII.GetString(header,0,count).Contains("%PDF-"))throw new IOException(FederLocale.T("Ungültige PDF. Original unverändert."));
+        stagedGuard.Seek(-Math.Min(4096,stagedGuard.Length),SeekOrigin.End);
+        using(var reader=new StreamReader(stagedGuard,Encoding.UTF8,true,1024,leaveOpen:true)){
+            if(!reader.ReadToEnd().Contains("%%EOF"))throw new IOException(FederLocale.T("Unvollständiger Export."));
         }
         Directory.CreateDirectory(op.Versions);
         using var gate=new FileStream(Path.Combine(op.Versions,"write.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-        var next=Hash(staged);
+        stagedGuard.Position=0;
+        var next=Convert.ToHexString(SHA256.HashData(stagedGuard));
+        if(validatedHash!=null&&next!=validatedHash)throw new IOException(FederLocale.T("Version wurde während der Prüfung verändert."));
         if(Hash(op.Path)!=op.Baseline)throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über „Kopie speichern“ sichern."));
         if(next==op.Baseline){File.Delete(staged);return next;}
         var bak=Path.Combine(op.Versions,DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".pdf");
@@ -366,6 +393,22 @@ partial class FederWindow {
         // the same volume. Keep this separate from the verified version copy:
         // an external atomic rename can still race a final path comparison.
         var recovery=Path.Combine(Path.GetDirectoryName(op.Path)!,".Feder-recovery-"+Guid.NewGuid().ToString("N")+".pdf");
+        bool targetVerified=false;
+        string? PreserveIntended(){
+            // The original staged handle still refers to the verified bytes,
+            // even if an external atomic rename replaced its pathname. Only
+            // make this extra copy on a rare ambiguous/conflicting commit.
+            var intended=Path.Combine(Path.GetDirectoryName(op.Path)!,".Feder-intended-recovery-"+Guid.NewGuid().ToString("N")+".pdf");
+            var incomplete=intended+".part";
+            try{
+                stagedGuard.Position=0;
+                using(var output=new FileStream(incomplete,FileMode.CreateNew,FileAccess.Write,FileShare.None,FileHashBufferSize)){
+                    stagedGuard.CopyTo(output);output.Flush(true);
+                }
+                if(Hash(incomplete)!=next)return null;
+                File.Move(incomplete,intended);return intended;
+            }catch{return null;} // Never claim a partial copy is verified or remove it on conflict.
+        }
         try {
 #if TEST
             beforeFinalReplaceCheck?.Invoke();
@@ -381,7 +424,11 @@ partial class FederWindow {
 #endif
                 File.Replace(staged,op.Path,recovery);
             }
-            if(Hash(recovery)!=op.Baseline)
+            // Verify the actual newly replaced pathname too. An external
+            // atomic rename of the stage or target can otherwise acknowledge
+            // bytes different from the fingerprint we calculated above.
+            targetVerified=Hash(op.Path)==next;
+            if(!targetVerified||Hash(recovery)!=op.Baseline)
                 throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
             // The actual preimage is verified and already preserved in bak.
             // A cleanup failure should not make a verified save appear failed.
@@ -391,8 +438,11 @@ partial class FederWindow {
             // A replacement may already have happened. Never automatically
             // roll back over a possible newer edit; preserve both files and
             // expose the exact recovery location instead of acknowledging.
-            if(File.Exists(recovery))
+            if(File.Exists(recovery)){
+                if(!targetVerified&&PreserveIntended() is string intended)
+                    throw new IOException(string.Format(FederLocale.T("Dateikonflikt beim Speichern. Die vorherige Datei ist unter {0} und die geprüften Speicherbytes unter {1} gesichert. Bitte Original und Wiederherstellungskopien prüfen."),recovery,intended),ex);
                 throw new IOException(string.Format(FederLocale.T("Dateikonflikt beim Speichern. Die vorherige Datei ist unter {0} gesichert. Bitte Original und Wiederherstellungskopie prüfen."),recovery),ex);
+            }
             // A failed replacement must not accumulate duplicate versions.
             try {
                 // Retain the recovery copy if an external actor changed/removed

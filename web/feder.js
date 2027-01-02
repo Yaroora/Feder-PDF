@@ -2026,8 +2026,10 @@ function richWrap(node,out,blocks=true){
  // Preserve supported explicit resets as well as positive formatting.
  // Feder renders b/strong bold; a child span may explicitly reset that
  // inherited weight (or italic) when only part of a selection is unstyled.
- const normalWeight=tag!=='B'&&tag!=='STRONG'&&(style.fontWeight==='normal'||(/^\d+$/.test(style.fontWeight)&&+style.fontWeight<600))
- const normalItalic=style.fontStyle==='normal'
+ const normalWeight=tag!=='B'&&tag!=='STRONG'&&(style.fontWeight?
+  style.fontWeight==='normal'||(/^\d+$/.test(style.fontWeight)&&+style.fontWeight<600):
+  node.classList?.contains('federNormalWeight'))
+ const normalItalic=style.fontStyle?style.fontStyle==='normal':node.classList?.contains('federNormalItalic')
  const flags=[
   [!normalWeight&&(tag==='B'||tag==='STRONG'||style.fontWeight==='bold'||parseInt(style.fontWeight)>=600),'b'],
   [!normalItalic&&(tag==='I'||tag==='EM'||style.fontStyle==='italic'),'i'],
@@ -2038,9 +2040,10 @@ function richWrap(node,out,blocks=true){
  ]
  for(const [on,t] of flags)if(on){const el=document.createElement(t);out.append(el);out=el}
  if(normalWeight||normalItalic){
+  // The viewer's style-src CSP blocks inline style attributes parsed from
+  // clipboard HTML. Only these two normalized class tokens are retained.
   const el=document.createElement('span')
-  if(normalWeight)el.style.fontWeight='normal'
-  if(normalItalic)el.style.fontStyle='normal'
+  el.className=[normalWeight?'federNormalWeight':'',normalItalic?'federNormalItalic':''].filter(Boolean).join(' ')
   out.append(el);out=el
  }
  return richColor(style.color||(tag==='FONT'?node.getAttribute('color'):''),out)

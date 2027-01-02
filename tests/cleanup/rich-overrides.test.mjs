@@ -10,7 +10,8 @@ const BASE={fontStyle:'normal',fontWeight:'400',textDecorationLine:'none',vertic
 const plain=x=>JSON.parse(JSON.stringify(x))
 const E=(tag='DIV',style={},children=[])=>{
  const el={tagName:tag,nodeType:1,style:{fontWeight:'',fontStyle:'',textDecorationLine:'',textDecoration:'',verticalAlign:'',color:'',...style},
-  childNodes:[],parentElement:null,getAttribute(k){return this[k]??null},append(...nodes){for(const n of nodes){n.parentElement=this;this.childNodes.push(n)}}}
+  childNodes:[],parentElement:null,className:'',getAttribute(k){return this[k]??null},append(...nodes){for(const n of nodes){n.parentElement=this;this.childNodes.push(n)}}}
+ el.classList={contains:name=>el.className.split(/\s+/).includes(name)}
  el.append(...children);return el
 }
 const T=data=>({nodeType:3,data,parentElement:null})
@@ -19,8 +20,8 @@ function computed(el){
  const p=el.parentElement?computed(el.parentElement):BASE
  // Model CSS inherited weight/style vs non-inherited decoration and vertical
  // alignment. Native WebView fixture separately checks actual browser CSS.
- const weight=el.tagName==='B'||el.tagName==='STRONG'?'700':el.style.fontWeight==='normal'?'400':el.style.fontWeight==='bold'?'700':el.style.fontWeight||p.fontWeight
- const italic=el.style.fontStyle||(['I','EM'].includes(el.tagName)?'italic':p.fontStyle)
+ const weight=el.tagName==='B'||el.tagName==='STRONG'?'700':el.style.fontWeight==='normal'?'400':el.style.fontWeight==='bold'?'700':el.style.fontWeight||(el.classList.contains('federNormalWeight')?'400':p.fontWeight)
+ const italic=el.style.fontStyle||(el.classList.contains('federNormalItalic')?'normal':['I','EM'].includes(el.tagName)?'italic':p.fontStyle)
  let color=el.style.color||el.color||p.color
  if(/^#[0-9a-f]{6}$/i.test(color))color='rgb('+[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)).join(', ')+')'
  return {fontStyle:italic,fontWeight:weight,textDecorationLine:el.style.textDecorationLine||(el.tagName==='U'?'underline':el.tagName==='STRIKE'?'line-through':'none'),
@@ -75,12 +76,13 @@ test('marked clipboard rebuild preserves explicit resets in nested and partial s
  assert.deepEqual(read(src,clip(src,built)).runs,[])
 })
 test('clipboard reset markup is whitelist-only and unsafe content remains stripped',()=>{
- const bad=E('SPAN',{fontWeight:'normal',fontStyle:'normal',backgroundImage:'url(https://invalid.example)',position:'fixed'},[T('Safe'),E('IMG',{},[T('bad')]),E('SCRIPT',{},[T('bad')]),E('IFRAME',{},[T('bad')])]);bad.onclick='unsafe'
+ const bad=E('SPAN',{fontWeight:'normal',fontStyle:'normal',backgroundImage:'url(https://invalid.example)',position:'fixed'},[T('Safe'),E('IMG',{},[T('bad')]),E('SCRIPT',{},[T('bad')]),E('IFRAME',{},[T('bad')])]);bad.onclick='unsafe';bad.className='untrustedClass'
  const root=clip(src,bad)
  assert.equal(texts(root).map(n=>n.data).join(''),'Safe')
  const reset=root.childNodes[0]
- assert.equal(reset.tagName,'SPAN');assert.equal(reset.style.fontWeight,'normal');assert.equal(reset.style.fontStyle,'normal')
- assert.equal(reset.style.backgroundImage,undefined);assert.equal(reset.style.position,undefined);assert.equal(reset.onclick,undefined)
+ assert.equal(reset.tagName,'SPAN');assert.equal(reset.className,'federNormalWeight federNormalItalic');assert.equal(reset.style.fontWeight,'');assert.equal(reset.style.fontStyle,'')
+ assert.equal(reset.style.backgroundImage,undefined);assert.equal(reset.style.position,undefined);assert.equal(reset.onclick,undefined);assert.ok(!reset.className.includes('untrustedClass'))
+ const css=fs.readFileSync(new URL('../../web/feder.css',import.meta.url),'utf8');assert.ok(css.includes('.internal .federNormalWeight{font-weight:400}')&&css.includes('.internal .federNormalItalic{font-style:normal}'))
 })
 test('style cache is per read only; repeated text nodes reuse computed styles without stale values',()=>{
  const span=E('SPAN',{fontWeight:'700'},Array.from({length:1000},()=>T('A'))),x=E('DIV',{},[span])

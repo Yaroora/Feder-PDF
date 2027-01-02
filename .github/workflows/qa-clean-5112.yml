@@ -41,6 +41,16 @@ jobs:
           if($LASTEXITCODE){throw 'rich formatting failed'}
           node tests/cleanup/test-print-cancel-5112.cjs baseline-viewer.mjs web/viewer.mjs
           if($LASTEXITCODE){throw 'print cancellation failed'}
+          node tests/cleanup/test-raster-owner-5112.cjs baseline-viewer.mjs web/viewer.mjs
+          if($LASTEXITCODE){throw 'raster ownership failed'}
+          node tests/cleanup/copy-all-identity.test.mjs
+          if($LASTEXITCODE){throw 'Copy All isolation failed'}
+          node tests/usability/test-updater-focus-5112.cjs
+          if($LASTEXITCODE){throw 'updater focus failed'}
+          node tests/usability/test-locale-fallback-5112.mjs
+          if($LASTEXITCODE){throw 'locale fallback failed'}
+          node tests/performance/scroll-2-lifecycle.test.cjs baseline-site.zip site.zip
+          if($LASTEXITCODE){throw 'thumbnail lifecycle failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
@@ -82,6 +92,17 @@ jobs:
         run: |
           if((git rev-parse HEAD) -ne 'f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2'){throw 'Baseline mismatch'}
           if((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6'){throw 'Baseline archive mismatch'}
+          @'
+          from pathlib import Path
+          import json,shutil
+          source=Path('../candidate')
+          for p in json.loads((source/'workload-test-patch-5112.json').read_text(encoding='utf-8')):
+              f=Path(p['file']);s=f.read_text(encoding='utf-8')
+              assert s.count(p['old'])==1,(f,s.count(p['old']))
+              f.write_text(s.replace(p['old'],p['new'],1),encoding='utf-8',newline='\n')
+          shutil.copyfile(source/'Feder/RegressionWorkload5112.cs','Feder/RegressionWorkload5112.cs')
+          '@ | python -
+          if($LASTEXITCODE){throw 'Baseline isolated TEST seam failed'}
           dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
           if($LASTEXITCODE){throw 'Baseline compile failed'}
       - name: Build cleanup candidate
@@ -92,10 +113,14 @@ jobs:
           if($LASTEXITCODE){throw 'Candidate pack failed'}
           dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
           if($LASTEXITCODE){throw 'Candidate compile failed'}
-      - name: Real trusted zoom A/B (ABBA)
+      - name: Dense / large trusted zoom A/B (ABBA)
         shell: pwsh
         working-directory: candidate
-        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-ab -Pages 300 -Repeats 2 -SyntheticOnly
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-ab -Pages 24,1000 -Repeats 2 -SyntheticOnly
+      - name: Large document workload smoke comparison
+        shell: pwsh
+        working-directory: candidate
+        run: .\tests\performance\run-workload-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-workload -Pages 1000 -Repeats 1 -SyntheticOnly
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -103,4 +128,29 @@ jobs:
           path: |
             candidate/qa-ab/**/*.json
             candidate/qa-ab/**/qa32.log
+            candidate/qa-workload/**/*.json
+            candidate/qa-workload/**/qa32.log
           if-no-files-found: warn
+  installer-probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - name: Run installer mutex probe (no install)
+        shell: pwsh
+        run: |
+          $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $probe=Join-Path $env:RUNNER_TEMP ('FederInstallerGateProbe-'+[guid]::NewGuid()+'.exe')
+          & $csc '/nologo' '/define:FEDER_SETUP' '/target:exe' '/platform:x64' '/main:InstallerGateProbe5112' "/out:$probe" 'Setup.cs' 'Feder\PdfDocumentIcon.cs' 'Feder\FederPrompt.cs' 'tests\usability\InstallerGateProbe5112.cs'
+          if($LASTEXITCODE){throw 'Installer gate probe compile failed'}
+          & $probe
+          if($LASTEXITCODE){throw 'Installer gate probe failed'}
+      - name: Compile isolated production app and installer
+        shell: pwsh
+        run: |
+          python pack.py
+          if($LASTEXITCODE){throw 'pack failed'}
+          .\build.ps1
+          if($LASTEXITCODE -or !(Test-Path Feder_PDF_Setup_5.11.1.exe)){throw 'Installer compile failed'}

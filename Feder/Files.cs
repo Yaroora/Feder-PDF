@@ -11,11 +11,31 @@ partial class FederWindow{
         await c.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles",JsonSerializer.Serialize(new{nodeId,files=new[]{path}}));
     }
     string Limits=>Path.Combine(root,Profile,"limits.json");
-    int[] GetLimits()=>File.Exists(Limits)?JsonSerializer.Deserialize<int[]>(File.ReadAllText(Limits))!:[15,256];
+    int[] GetLimits(){
+        if(!File.Exists(Limits))return [15,256];
+        // An atomic replacement may run while a background prune reads.
+        // This handle continues reading the complete previous file.
+        using var input=new FileStream(Limits,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
+        return JsonSerializer.Deserialize<int[]>(input)??throw new IOException(FederLocale.T("Version ist nicht mehr verfügbar."));
+    }
+    void SaveLimits(int[] values){
+        var path=Limits;
+        var temp=Path.Combine(Path.GetDirectoryName(path)!,"limits-"+Guid.NewGuid().ToString("N")+".tmp");
+        try{
+            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                JsonSerializer.Serialize(output,values);output.Flush(true);
+            }
+#if TEST
+            beforeLimitsReplace?.Invoke();
+#endif
+            File.Move(temp,path,true);
+        }finally{try{File.Delete(temp);}catch{}}
+    }
     Task<long>? usageScan;
     int usageRequest;
 #if TEST
     Func<string,Task<long>>? usageScanner;
+    Action? beforeLimitsReplace;
 #endif
     static Task<long> ScanUsage(string folder)=>Task.Run(()=>{
         if(!Directory.Exists(folder))return 0L;
