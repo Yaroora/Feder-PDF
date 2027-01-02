@@ -19,6 +19,7 @@ async function run(zip,fixed){
   execFileSync(process.env.PYTHON||'python',['-c','import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);[z.extract(x,sys.argv[2]) for x in z.namelist() if x.startswith(("build/","web/standard_fonts/","web/cmaps/"))]',zip,tmp]);
   const moduleURL=pathToFileURL(path.join(tmp,'build/pdf.mjs')).href,m=await import(moduleURL);
   m.GlobalWorkerOptions.workerSrc=pathToFileURL(path.join(tmp,'build/pdf.worker.mjs')).href;
+  const factoryPath=name=>path.join(tmp,'web',name).split(path.sep).join('/')+'/';
   let s=native;
   const replace=(old,next)=>{assert.equal(s.split(old).length,2,'unique source anchor '+old.slice(0,60));s=s.replace(old,next)};
   const canvasStart=s.indexOf('  const canvas=document.createElement'),canvasEnd=s.indexOf('  row(name,',canvasStart);
@@ -26,8 +27,8 @@ async function run(zip,fixed){
   replace('&&color.every((x,i)=>Math.abs(x-rgb[id][i])<=2)','');
   replace(',color,expectedColor:rgb[id]','');
   replace("new URL('../build/pdf.mjs',location.href)",JSON.stringify(moduleURL));
-  replace("new URL('standard_fonts/',location.href).href",JSON.stringify(path.join(tmp,'web/standard_fonts/')));
-  replace("new URL('cmaps/',location.href).href",JSON.stringify(path.join(tmp,'web/cmaps/')));
+  replace("new URL('standard_fonts/',location.href).href",JSON.stringify(factoryPath('standard_fonts')));
+  replace("new URL('cmaps/',location.href).href",JSON.stringify(factoryPath('cmaps')));
   globalThis.window={};globalThis.PDFViewerApplication={pdfDocument:{numPages:3}};
   // Dynamic import needs caller scope; eval only executes our fixed test source.
   eval(s);
