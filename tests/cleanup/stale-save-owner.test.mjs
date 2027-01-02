@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-const source=fs.readFileSync(process.argv[2]||new URL('../../web/feder.js',import.meta.url),'utf8')
+const source=fs.readFileSync(process.argv[2]||new URL('../../web/feder.js',import.meta.url),'utf8').replace(/\r\n/g,'\n')
 const start=source.indexOf('let structureSaveLock=null,restorePending=null'),end=source.indexOf('window.federSave=save',start)
 assert.ok(start>=0&&end>start)
 const methods=source.slice(start,end)

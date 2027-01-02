@@ -1,6 +1,6 @@
 // Execute the actual isolated production helpers with a minimal DOM/clipboard.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm')
-const src=fs.readFileSync(process.argv[2]||require('path').join(__dirname,'../../web/feder.js'),'utf8')
+const src=fs.readFileSync(process.argv[2]||require('path').join(__dirname,'../../web/feder.js'),'utf8').replace(/\r\n/g,'\n')
 const helper=src.slice(src.indexOf('let saveErrorOwner=null'),src.indexOf('await app.initializedPromise'))
 const combined=src.includes('function resetSaveIntents()')
 const fail=src.slice(src.indexOf(combined?'function resetSaveIntents()':'function fail(message,owner='),src.indexOf('// Save Copy has its own queued intent.'))

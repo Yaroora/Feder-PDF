@@ -2,7 +2,7 @@
 // Synthetic event dispatch models stopImmediatePropagation; native CDP tests
 // additionally prove the real browser order and focus restoration.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
-const root=process.argv[2]||path.join(__dirname,'../..');const read=f=>fs.readFileSync(path.join(root,'web',f),'utf8');
+const root=process.argv[2]||path.join(__dirname,'../..');const read=f=>fs.readFileSync(path.join(root,'web',f),'utf8').replace(/\r\n/g,'\n');
 const modal=read('feder-modal-ui.js'),update=read('feder-update-ui.js'),main=read('feder.js');
 const part=(s,start,end)=>{const a=s.indexOf(start);assert.ok(a>=0,start);const b=s.indexOf(end,a);assert.ok(b>a,end);return s.slice(a,b);};
 const modalHandlers=part(modal,"  // Window-level viewer shortcuts",'  window.federModal');

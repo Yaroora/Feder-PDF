@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-const src=fs.readFileSync(path.join(root,'web/feder.js'),'utf8');
+const src=fs.readFileSync(path.join(root,'web/feder.js'),'utf8').replace(/\r\n/g,'\n');
 const i18nPath=process.argv[2]||path.join(root,'web/feder-i18n.js');
 const i18n=fs.readFileSync(i18nPath,'utf8');
 const rows=JSON.parse(fs.readFileSync(path.join(root,'web/feder-locales.json'),'utf8'));
