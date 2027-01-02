@@ -299,6 +299,14 @@ import patch5112passwordowner
 patch5112passwordowner.apply()
 import patch5112imageshared
 patch5112imageshared.apply()
+import patch5112modalpdfjsclipboard
+patch5112modalpdfjsclipboard.apply()
+import patch5112opengeneration
+patch5112opengeneration.apply()
+import patch5112imagesvgsettle
+patch5112imagesvgsettle.apply()
+import patchEagerStructural
+patchEagerStructural.apply()
 # Deterministic entry order, timestamps and permissions; never overwrite the
 # last valid bundle with a partial ZIP if compression or validation fails.
 notices={'LICENSE':'LICENSE-PDFJS.txt','LICENSE-Feder-MIT.txt':'LICENSE',

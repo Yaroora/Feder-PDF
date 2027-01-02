@@ -31,6 +31,8 @@ partial class Desk{
    await Task.Delay(200);
    await Need("mcTrace.length===3&&mcTrace.every(e=>!e.prevented&&e.plain==='test modal text')&&mcTrace.filter(e=>e.kind!=='paste').every(e=>!e.custom)&&mcTrace.find(e=>e.kind==='paste').custom===mcRaw","object clipboard events on focused modal button left unconsumed");
    await Need("!federBusy()&&mcAll().length===1&&mcAll()[0]===mcOriginal&&JSON.stringify(mcOriginal.getPDFRect())===mcGeo&&mcU().federCan(false)===mcUndo&&mcU().federCan(true)===mcRedo&&federDirty(false)===mcDirty","modal clipboard cannot change PDF, history or dirty state");
+   await t.Run("(()=>{const d=new DataTransfer();d.setData('application/pdfjs',mcRaw);const e=new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true});document.activeElement.dispatchEvent(e);window.mcPdfjsPrevented=e.defaultPrevented})()");await Task.Delay(150);
+   await Need("mcPdfjsPrevented===false&&mcAll().length===1&&mcAll()[0]===mcOriginal&&mcU().federCan(false)===mcUndo&&mcU().federCan(true)===mcRedo","packed PDF.js fallback MIME also leaves actual focused modal and PDF untouched");
    await t.Run("document.getElementById('mcInput').focus();mcTrace.length=0;for(const kind of ['copy','cut','paste'])mcEvent(kind,document.activeElement,kind==='paste')");
    await Need("document.activeElement===document.getElementById('mcInput')&&mcTrace.every(e=>!e.prevented&&e.plain==='test modal text')&&mcTrace.filter(e=>e.kind!=='paste').every(e=>!e.custom)&&mcAll().length===1","focused modal textarea leaves normal clipboard defaults untouched");
   }finally{await t.Run("mcDialog.close();mcDialog.remove()");}

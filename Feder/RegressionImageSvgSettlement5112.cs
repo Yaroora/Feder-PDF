@@ -1,0 +1,23 @@
+#if TEST
+using System.Text.Json;
+partial class Desk {
+ async Task TestImageSvgSettlement5112(){
+  var t=active!;int pass=0;
+  if(Path.GetFileName(t.FilePath)!="save-serialize-5112.pdf"||!string.Equals(Path.GetDirectoryName(Path.GetFullPath(t.FilePath!)),Path.GetFullPath(Environment.CurrentDirectory),StringComparison.OrdinalIgnoreCase))throw new Exception("Requires isolated synthetic save-serialize-5112.pdf");
+  async Task Need(string js,string label,int timeout=18000){var end=Environment.TickCount64+timeout;do{if(await t.Run("Boolean("+js+")")=="true"){Log("PASS SVGSETTLE "+label);pass++;return;}await Task.Delay(45);}while(Environment.TickCount64<end);throw new Exception("FAIL SVGSETTLE "+label+" "+await t.Run("JSON.stringify({mode:window.svV?.annotationEditorMode,probe:window.svProbeCalls,shared:window.svShared,stamp:window.svStamps?.()?.length,busy:window.federBusy?.(),error:window.svError,errors:window.errors})"));}
+  await t.Run("window.svApp=PDFViewerApplication;window.svV=svApp.pdfViewer;window.svU=()=>svV._layerProperties.annotationEditorUIManager;localStorage.federAuto='off';window.dispatchEvent(new StorageEvent('storage',{key:'federAuto'}));document.getElementById('mouse').click();svV.currentScaleValue='page-fit';svV.currentPageNumber=1;svV.scrollPageIntoView({pageNumber:1});svV.update();window.svPdf=null;void import('../build/pdf.mjs').then(m=>svPdf=m);window.svStamps=()=>[...svU().getEditors(0)].filter(e=>e.editorType==='stamp'&&!e.annotationElementId&&!e.deleted&&!e.isEmpty());window.svRun=(fn,key)=>{svError=null;window[key]=null;void(async()=>{try{window[key]=await fn()}catch(e){svError=e.stack||String(e);console.error(e)}})()};window.svFile=new File(['<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"16\"><rect width=\"24\" height=\"16\" fill=\"red\"/></svg>'],'synthetic.svg',{type:'image/svg+xml'})");
+  await Need("svPdf&&svV.pagesCount===2&&svV.pageViewsReady&&svV.getPageView(0).renderingState===3&&svU()?.getLayer(0)?.federReady()","actual synthetic PDF and source SVG ready");
+  await t.Run("window.svProbeCalls=0;window.svOriginalDecode=HTMLImageElement.prototype.decode;window.svProbe=new Promise((_,reject)=>window.svReject=()=>reject(Error('controlled SVG capability failure')));HTMLImageElement.prototype.decode=function(...a){let source;try{source=decodeURIComponent(this.src)}catch{source=this.src}if(source.startsWith('data:image/svg+xml')&&source.includes('viewBox=\"0 0 1 1\"')){svProbeCalls++;return svProbe}return svOriginalDecode.apply(this,a)};svRun(async()=>{await svU().getLayer(0).pasteEditor({mode:13},{bitmapFile:svFile});return true},'svPaste')");
+  await Need("svPaste===true&&svProbeCalls===1&&svV.annotationEditorMode===13&&svStamps().length===1&&svStamps()[0].federPendingImage&&federBusy()","actual SVG Stamp waits on held real capability probe");
+  await t.Run("window.svShared='pending';void svU().imageManager.getFromFile(svFile).then(x=>window.svShared=x===null?'null':'unexpected bitmap',e=>window.svShared=String(e));svReject()");
+  await Need("svShared==='null'&&svProbeCalls===1&&!svU().federHasPendingImage&&!federBusy()&&svStamps().length===0&&window.errors.length===0","real coalesced failed SVG probe settles both callers, removes pending editor and no unhandled runtime errors");
+  await t.Run("HTMLImageElement.prototype.decode=svOriginalDecode;svRun(async()=>{const c=document.createElement('canvas');c.width=24;c.height=16;const ctx=c.getContext('2d');ctx.fillStyle='rgb(231,31,171)';ctx.fillRect(0,0,24,16);const b=await new Promise(r=>c.toBlob(r));c.width=c.height=0;await svU().getLayer(0).pasteEditor({mode:13},{bitmapFile:new File([b],'synthetic-after-failure.png',{type:'image/png'})});return true},'svRaster')");
+  await Need("svRaster===true&&svStamps().length===1&&!svU().federHasPendingImage&&!federBusy()&&svStamps()[0].div?.querySelector('canvas')?.width>0","normal raster insertion remains available after genuine SVG decoder failure");
+  await t.Run("document.getElementById('mouse').click()");
+  await Need("svV.annotationEditorMode===0&&svU()?.getMode()===0&&!federBusy()","ordinary editor state restored");
+  await t.Run("svRun(async()=>{const bytes=await svApp.pdfDocument.saveDocument(),load=svPdf.getDocument({data:bytes.slice()});try{const doc=await load.promise,a=await(await doc.getPage(1)).getAnnotations();return{stamp:a.filter(x=>x.subtype==='Stamp'&&x.hasAppearance).length,ink:a.filter(x=>x.subtype==='Ink').length}}finally{await load.destroy()}},'svSaved')");
+  await Need("svSaved?.stamp===1&&svSaved.ink===1&&window.errors.length===0","actual PDF save/reparse retains normal raster and original Ink, no ghost SVG or runtime error",25000);
+  Log("SVGSETTLE TOTAL "+pass+" pass 0 fail");
+ }
+}
+#endif

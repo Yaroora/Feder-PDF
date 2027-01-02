@@ -11,7 +11,7 @@ const load=take(candidate," case 'load':{"," case 'next':{");
 const error=take(candidate," case 'load-error':"," case 'restore-approved':{");
 function engine(tagged){
  let n=0,uid=0;const sent=[],opened=[],revoked=[],notices=[],loadStates=[],clearedErrors=[],live=new Map();
- const ctx={globalThis:null,window:{},FEDER_FILE_TOKENS:tagged,blobFile:null,job:null,lastSaved:0,resumeSpot:null,docName:'',dirty:true,autosave:true,saveErrorOwner:null,clearSaveError:(owner,restore)=>{if(ctx.saveErrorOwner===owner){clearedErrors.push([owner,restore]);ctx.saveErrorOwner=null}},
+ const ctx={globalThis:null,window:{},FEDER_FILE_TOKENS:tagged,blobFile:null,job:null,lastSaved:0,resumeSpot:null,docName:'',dirty:true,autosave:true,cutUndo:null,cutRedo:null,abortCutForFileOpen:()=>{},saveErrorOwner:null,clearSaveError:(owner,restore)=>{if(ctx.saveErrorOwner===owner){clearedErrors.push([owner,restore]);ctx.saveErrorOwner=null}},
   crypto:{randomUUID:()=>`00000000-0000-4000-8000-${String(++uid).padStart(12,'0')}`},chrome:{webview:{postMessageWithAdditionalObjects:(m,a)=>sent.push([m,a[0]])}},
   tell:x=>notices.push(x),tr:x=>x,loading:x=>loadStates.push(x),status:()=>{},URL:{createObjectURL:f=>{const u='blob:test/'+(++n);live.set(u,f);return u},revokeObjectURL:u=>{revoked.push(u);live.delete(u)}},
   app:{pdfDocument:null,open:async o=>{const file=live.get(o.url);opened.push(file);if(ctx.failOpen)throw Error('synthetic open failure');if(ctx.pauseOpen)await ctx.pauseOpen;ctx.app.pdfDocument={file}}}};
@@ -51,4 +51,8 @@ const card=engine(true);card.post(a);await card.receive({action:'load',ticket:ca
 check('failed new File leaves old persistent save error owned by original',()=>{assert.equal(card.ctx.saveErrorOwner,cardOwner);assert.equal(card.clearedErrors.length,0)});
 card.post(c);await card.receive({action:'load',ticket:card.sent.at(-1)[0].slice(5)});
 check('successful replacement clears exact old save-error owner without restoring stale focus',()=>{assert.equal(card.ctx.saveErrorOwner,null);assert.equal(card.clearedErrors.length,1);assert.deepEqual(card.clearedErrors[0],[cardOwner,false])});
+const cuts=engine(true);cuts.post(a);await cuts.receive({action:'load',ticket:cuts.sent.at(-1)[0].slice(5)});const oldCut={before:a,after:b};cuts.ctx.cutUndo=oldCut;cuts.ctx.cutRedo=oldCut;cuts.post(b);cuts.ctx.failOpen=true;await assert.rejects(cuts.receive({action:'load',ticket:cuts.sent.at(-1)[0].slice(5)}));cuts.ctx.failOpen=false;
+check('failed genuine File replacement retains prior crop recovery bytes, not false success',()=>{assert.equal(cuts.ctx.cutUndo,oldCut);assert.equal(cuts.ctx.cutRedo,oldCut)});
+cuts.post(c);await cuts.receive({action:'load',ticket:cuts.sent.at(-1)[0].slice(5)});
+check('successful genuine File replacement releases prior crop undo and redo bytes',()=>{assert.equal(cuts.ctx.cutUndo,null);assert.equal(cuts.ctx.cutRedo,null)});
 console.log('FILE TICKET SOURCE TOTAL '+n+' pass 0 fail');

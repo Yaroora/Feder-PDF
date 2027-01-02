@@ -444,11 +444,14 @@ function releaseActiveFileUrl(){
 async function openFederFile(f){
  const generation=++fileOpenGeneration,url=URL.createObjectURL(f),previous=activeFileUrl
  try{
+  abortCutForFileOpen()
   await app.open({url,originalUrl:encodeURIComponent(f.name)})
   if(generation!==fileOpenGeneration){URL.revokeObjectURL(url);return false}
   // Keep the current Blob URL live for any lazy range reads. Only retire the
   // previous document's URL after the replacement has successfully opened.
   activeFileUrl=url
+  // Genuine File replacement must never inherit another PDF's crop bytes.
+  cutUndo=cutRedo=null
   if(saveErrorOwner&&saveErrorOwner!==app.pdfDocument)clearSaveError(saveErrorOwner,false)
   if(previous&&previous!==url)URL.revokeObjectURL(previous)
   return true
@@ -1725,18 +1728,32 @@ window.addEventListener('keydown',e=>{
  const action={o:'open',s:'write'}[e.key.toLowerCase()]
  if(action){e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey&&action==='write')save(false,true);else $(action).click()}
 },true)
-let frame,box,origin,drag,cutPage,preview,cutData,cutbar,block=false,cutUndo,cutRedo
+let frame,box,origin,drag,cutPage,preview,cutData,cutbar,block=false,cutUndo,cutRedo,cutEpoch=0,cutWork=null
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
-function cancelCut(){
+function releaseCutWork(work){
+ if(cutWork!==work)return
+ cutWork=null;block=false;work.outer.inert=work.outerInert;work.bar.inert=work.barInert
+}
+function cancelCut(scheduleAfter=true){
  if(block)return
- cutting=false;drag=box=origin=cutData=preview=null
+ cutEpoch++
+ cutting=false;drag=box=origin=cutData=null
+ if(preview){preview.width=preview.height=0}
  frame?.remove();$('sourceBox')?.remove();cutbar?.remove()
- document.body.classList.remove('cutting');state();schedule()
+ frame=cutPage=cutbar=preview=null
+ document.body.classList.remove('cutting');state();if(scheduleAfter)schedule()
+}
+function abortCutForFileOpen(){
+ if(!cutting&&!block&&!drag&&!cutbar)return
+ if(cutWork)releaseCutWork(cutWork)
+ cancelCut(false)
 }
 $('cut').onclick=()=>{
  if(cutting){cancelCut();return}
  if(busy)return tell('Speicherung läuft noch')
+ if(!app.pdfDocument)return
  if(app.pdfThumbnailViewer?.hasStructuralChanges())return tell('Nach Seitenänderungen zuerst speichern und neu öffnen.')
+ cutEpoch++
  finishEdit();erase=false;hide()
  if(app.pdfDocument)app.pdfViewer.annotationEditorMode={mode:0}
  cutting=true;document.body.classList.add('cutting');state()
@@ -1841,33 +1858,49 @@ async function shiftPdf(bytes,num,from,to){
  if(fragment)page.drawPage(fragment,to)
  return pdf.save({useObjectStreams:false,updateFieldAppearances:false})
 }
-async function reloadBytes(bytes,num){
+async function reloadBytes(bytes,num,generation){
+ if(generation!==fileOpenGeneration||!app.pdfDocument)return false
  const scale=app.pdfViewer.currentScaleValue,rot=app.pdfViewer.pagesRotation,top=$('viewerContainer').scrollTop
  // PDF.js may transfer its input buffer. Preserve the caller's cut/undo bytes.
  await app.open({data:bytes.slice(),filename:docName})
+ if(generation!==fileOpenGeneration)return false
+ const reopened=app.pdfDocument
+ if(!reopened)throw Error(tr('Datei noch nicht bereit.'))
  await app.pdfViewer.firstPagePromise
+ if(generation!==fileOpenGeneration||app.pdfDocument!==reopened)return false
  releaseActiveFileUrl()
  app.pdfViewer.pagesRotation=rot;app.pdfViewer.currentScaleValue=scale;app.page=num
  $('viewerContainer').scrollTop=top
- changed()
+ changed();return true
 }
 async function advance(){
- if(!frame||!box||block||$('accept').disabled)return
- block=true;cutbar.inert=true;$('outerContainer').inert=true
+ if(!frame||!box||block||$('accept').disabled||!app.pdfDocument)return
+ const work={epoch:cutEpoch,generation:fileOpenGeneration,doc:app.pdfDocument,frame,page:cutPage,bar:cutbar,outer:$('outerContainer'),barInert:cutbar.inert,outerInert:$('outerContainer').inert}
+ cutWork=work;block=true;work.bar.inert=true;work.outer.inert=true
+ const ownsFile=()=>cutWork===work&&cutEpoch===work.epoch&&fileOpenGeneration===work.generation
+ const ownsSource=()=>ownsFile()&&app.pdfDocument===work.doc&&frame===work.frame&&cutPage===work.page
+ let localPreview=null
  try{
-  const num=+cutPage.dataset.pageNumber,v=app.pdfViewer.getPageView(num-1).viewport
+  const num=+work.page.dataset.pageNumber,v=app.pdfViewer.getPageView(num-1).viewport
   if(!origin){
    $('hint').textContent='Vorschau wird erstellt …'
-   cutData=await original()
+   const sourceBytes=await original()
+   if(!ownsSource())return
    const pdfjs=await import('../build/pdf.mjs')
-   const load=pdfjs.getDocument({data:cutData.slice()}),pdf=await load.promise
+   if(!ownsSource())return
+   const load=pdfjs.getDocument({data:sourceBytes.slice()})
    try{
+    const pdf=await load.promise
+    if(!ownsSource())return
     const page=await pdf.getPage(num)
+    if(!ownsSource())return
     const pv=page.getViewport({rotation:v.rotation,scale:Math.min(v.scale*1.5,3600*v.scale/Math.max(v.width,v.height))})
-    preview=document.createElement('canvas')
-    preview.width=Math.ceil(pv.width*box.w);preview.height=Math.ceil(pv.height*box.h)
-    await page.render({canvasContext:preview.getContext('2d'),viewport:pv,transform:[1,0,0,1,-pv.width*box.x,-pv.height*box.y]}).promise
+    localPreview=document.createElement('canvas')
+    localPreview.width=Math.ceil(pv.width*box.w);localPreview.height=Math.ceil(pv.height*box.h)
+    await page.render({canvasContext:localPreview.getContext('2d'),viewport:pv,transform:[1,0,0,1,-pv.width*box.x,-pv.height*box.y]}).promise
    }finally{await load.destroy()}
+   if(!ownsSource())return
+   cutData=sourceBytes;preview=localPreview;localPreview=null
    origin={...box}
    const source=document.createElement('div');source.id='sourceBox';place(source,origin);cutPage.append(source)
    frame.replaceChildren(preview);frame.classList.add('lifted')
@@ -1875,26 +1908,34 @@ async function advance(){
    $('accept').innerHTML=icons.check+'Übernehmen'
   }else{
    $('hint').textContent='Verschiebe Inhalt …'
-   const moved=await shiftPdf(cutData,num,pdfBox(origin,v),pdfBox(box,v))
-   cutUndo={before:cutData,after:moved,num};cutRedo=null
-   await reloadBytes(moved,num)
-   block=false;cancelCut();tell('Bereich verschoben')
+   const before=cutData
+   const moved=await shiftPdf(before,num,pdfBox(origin,v),pdfBox(box,v))
+   if(!ownsSource())return
+   cutUndo={before,after:moved,num,owner:work.generation,document:work.doc};cutRedo=null
+   const reloaded=await reloadBytes(moved,num,work.generation)
+   if(!ownsFile())return
+   if(!reloaded){releaseCutWork(work);cancelCut(false);tell(tr('Datei noch nicht bereit.'));return}
+   cutUndo.document=app.pdfDocument
+   releaseCutWork(work);cancelCut();tell('Bereich verschoben')
   }
- }catch(err){block=false;cancelCut();tell('Schneider: '+err.message)}
- finally{$('outerContainer').inert=false;cutbar.inert=false;block=false}
+ }catch(err){if(ownsFile()){releaseCutWork(work);cancelCut();tell('Schneider: '+err.message)}}
+ finally{if(localPreview){localPreview.width=localPreview.height=0}releaseCutWork(work)}
 }
 async function historyStep(redo){
- if(cutting||batchBusy)return
+ if(cutting||batchBusy||!app.pdfDocument)return
  const grouped=members.length>0;clearMulti();clearPick()
- const item=redo?cutRedo:cutUndo
+ let item=redo?cutRedo:cutUndo
+ if(item&&item.owner!==fileOpenGeneration){cutUndo=cutRedo=null;return}
+ if(item&&item.document!==app.pdfDocument){cutUndo=cutRedo=null;item=null}
  if(!item||ui()?.federCan(redo)){ui()?.[redo?'redo':'undo']();if(grouped)mouseMode();return}
  if(busy)return
+ const generation=fileOpenGeneration,epoch=++cutEpoch
  cutting=true
  try{
-  await reloadBytes(redo?item.after:item.before,item.num)
-  cutUndo=redo?item:null;cutRedo=redo?null:item
- }catch(e){tell(e.message)}
- finally{cutting=false;state()}
+  if(!await reloadBytes(redo?item.after:item.before,item.num,generation)||generation!==fileOpenGeneration||epoch!==cutEpoch)return
+  item.document=app.pdfDocument;cutUndo=redo?item:null;cutRedo=redo?null:item
+ }catch(e){if(generation===fileOpenGeneration&&epoch===cutEpoch)tell(e.message)}
+ finally{if(epoch===cutEpoch){cutting=false;state()}}
 }
 $('undo').onclick=()=>historyStep(false);$('redo').onclick=()=>historyStep(true)
 window.addEventListener('keydown',e=>{

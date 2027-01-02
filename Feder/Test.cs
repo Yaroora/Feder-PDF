@@ -197,6 +197,12 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="viewowner5112"){await TestViewOwner5112();
    }else if(task=="modalclipboard5112"){await TestModalClipboard5112();
    }else if(task=="imageshareddecode5112"){await TestImageSharedDecode5112();
+   }else if(task=="cutowner5112"){await TestCutOwner5112();
+   }else if(task=="opengeneration5112"){await TestOpenGeneration5112();
+   }else if(task=="imagesvgsettle5112"){await TestImageSvgSettlement5112();
+   }else if(task=="fileassociationprobe5112"){await TestFileAssociation5112(true);
+   }else if(task=="fileassociation5112"){await TestFileAssociation5112();
+   }else if(task=="eagerstructural5112"){await TestEagerStructural5112();
    }else if(task=="atomicstorage5112"){await TestAtomicStorage5112();
    }else if(task=="fileticket5112"){await TestFileTicket5112();
    }else if(task=="versionprune5112"){await active!.TestVersionPrune5112();

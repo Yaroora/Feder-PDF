@@ -3,7 +3,7 @@ const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/st
 function hold(){let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;reject=j});return{promise,resolve,reject}}
 function harness(file){
  const s=fs.readFileSync(file,"utf8").replace(/\r\n/g,"\n"),cls=s.slice(s.indexOf("  beforePrint() {"),s.indexOf("  rotatePages(delta) {",s.indexOf("  beforePrint() {")));
- const start=s.indexOf("  async close() {\n    this._unblockDocumentLoadEvent();"),close=s.slice(start,s.indexOf("  async open(args) {",start));
+ const appOpen=s.indexOf("  async open(args) {",s.indexOf("const PDFViewerApplication = {")),start=s.lastIndexOf("  async close(",appOpen),close=s.slice(start,appOpen);assert(start>=0&&appOpen>start);
  const e={wills:[],did:[],logs:[],snapshots:[],resets:[],destroy:[],layout:[],alerts:[],unsupported:[],force:0,titles:0,localized:hold(),fail:null,didFail:false};
  const makeDoc=id=>({id,annotationStorage:{get print(){e.snapshots.push(id);if(e.fail)throw e.fail;return {owner:id}},resetModified(){e.resets.push(id)},editorStats:{}}});
  const context={window:{alert:m=>e.alerts.push(m)},AppOptions:{get:()=>false},PDFPrintServiceFactory:{createPrintService:o=>({pdfDocument:o.pdfDocument,snapshot:o.printAnnotationStoragePromise,layout(){e.layout.push(o.pdfDocument.id)},destroy(){e.destroy.push(o.pdfDocument.id)}})},console:{error:(...a)=>e.logs.push(a)}};

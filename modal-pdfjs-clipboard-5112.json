@@ -1,0 +1,17 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  copy(event) {\n    event.preventDefault();\n    this.#activeEditor?.commitOrRemove();",
+    "new": "  copy(event) {\n    if(document.querySelector('dialog[open]'))return;\n    event.preventDefault();\n    this.#activeEditor?.commitOrRemove();"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  cut(event) {\n    this.copy(event);\n    this.delete();\n  }",
+    "new": "  cut(event) {\n    if(document.querySelector('dialog[open]'))return;\n    this.copy(event);\n    this.delete();\n  }"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  async paste(event) {\n    event.preventDefault();\n    const {\n      clipboardData\n    } = event;\n    for (const item of clipboardData.items) {",
+    "new": "  async paste(event) {\n    if(document.querySelector('dialog[open]'))return;\n    event.preventDefault();\n    const {\n      clipboardData\n    } = event;\n    for (const item of clipboardData.items) {"
+  }
+]
