@@ -1,0 +1,61 @@
+name: Feder sidebar resize trace
+on:
+  push:
+    branches: [qa/feder-sidebar-trace]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: candidate}
+      - uses: actions/checkout@v4
+        with: {ref: v5.11.1, path: baseline}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Build exact released baseline with synthetic TEST-only harness
+        shell: pwsh
+        working-directory: baseline
+        run: |
+          if((git rev-parse HEAD) -ne 'f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2'){throw 'Wrong baseline'}
+          @'
+          from pathlib import Path
+          import json,shutil
+          source=Path('../candidate')
+          for p in json.loads((source/'workload-test-patch-5112.json').read_text(encoding='utf-8')):
+              f=Path(p['file']);s=f.read_text(encoding='utf-8');assert s.count(p['old'])==1,(f,s.count(p['old']));f.write_text(s.replace(p['old'],p['new'],1),encoding='utf-8',newline='\n')
+          shutil.copyfile(source/'Feder/RegressionWorkload5112.cs','Feder/RegressionWorkload5112.cs')
+          '@ | python -
+          if($LASTEXITCODE){throw 'TEST seam failed'}
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Baseline TEST compile failed'}
+      - name: Build same QA4c candidate except test diagnostics
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          python pack.py
+          if($LASTEXITCODE){throw 'Pack failed'}
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Candidate TEST compile failed'}
+      - name: Focused actual sidebar ResizeObserver trace (diagnostic only)
+        shell: pwsh
+        working-directory: candidate
+        run: .\tests\performance\run-workload-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-sidebar-trace -Pages 1000 -Repeats 1 -SyntheticOnly -TraceResizeObserver -SidebarTraceOnly -AllowKnownBaselineSidebarWarning
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: feder-sidebar-trace-results
+          path: |
+            candidate/qa-sidebar-trace/metadata.json
+            candidate/qa-sidebar-trace/summary.json
+            candidate/qa-sidebar-trace/**/qa32.log
+            candidate/qa-sidebar-trace/**/workload-scroll-main.json
+            candidate/qa-sidebar-trace/**/workload-scroll-sidebar.json
+            candidate/qa-sidebar-trace/**/workload-resize-observer-open.json
+            candidate/qa-sidebar-trace/**/workload-resize-observer.json
+            candidate/qa-sidebar-trace/**/workload-resize-observer-close.json
+          if-no-files-found: warn

@@ -29,6 +29,8 @@ partial class Desk {
         const string knownBaselineResizeObserver="ResizeObserver loop completed with undelivered notifications. 0";
         bool allowKnownBaselineSidebar=File.Exists("workload-baseline.allow");
         if(allowKnownBaselineSidebar&&(!Path.GetFileName(cwd).StartsWith("qa-workload-baseline-",StringComparison.OrdinalIgnoreCase)||File.ReadAllText("workload-baseline.allow").Trim()!="FEDER-SYNTHETIC-KNOWN-RESIZEOBSERVER"))throw new Exception("Invalid baseline-only diagnostic allowance");
+        bool sidebarTraceOnly=File.Exists("workload-sidebar-trace-only.allow");
+        if(sidebarTraceOnly&&File.ReadAllText("workload-sidebar-trace-only.allow").Trim()!="FEDER-SYNTHETIC-TRACE-ONLY")throw new Exception("Invalid focused diagnostic marker");
         string Fixture(string name)=>Path.Combine(cwd,name);
         var longPath=Fixture("workload-long.pdf");var densePath=Fixture("workload-dense.pdf");
         var small=Enumerable.Range(1,3).Select(i=>Fixture($"workload-small-{i}.pdf")).ToArray();
@@ -131,6 +133,10 @@ partial class Desk {
             var final=JsonDocument.Parse(await large.Run("wwFinish()")).RootElement;var after=await Metrics();
             // Persist all diagnostics before strict checks: a failed baseline gate must
             // distinguish frame starvation, hidden WebView and actual renderer errors.
+            if(target=="sidebar"){
+                var trace=await large.Run("window.wwResizeTrace?.snapshot()??null");
+                if(trace!="null"){File.WriteAllText("workload-resize-observer.json",trace);Log("WORKLOAD RESIZE TRACE "+trace);}
+            }
             var diagnostic=new{target,prepared=JsonDocument.Parse(prepared).RootElement,initial=a,phase,final,inputMs,
                 observedSettleMs=watch.Elapsed.TotalMilliseconds-inputMs,rendererBefore=perfBefore,rendererAfter=after,
                 rendererDelta=after.ToDictionary(p=>p.Key,p=>p.Value-perfBefore.GetValueOrDefault(p.Key))};
@@ -154,11 +160,28 @@ partial class Desk {
             var a=JsonDocument.Parse(await large.Run("(()=>{const r=document.getElementById("+JsonSerializer.Serialize(id)+").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")).RootElement;
             foreach(var type in new[]{"mousePressed","mouseReleased"})await large.Core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type,x=a.GetProperty("x").GetDouble(),y=a.GetProperty("y").GetDouble(),button="left",buttons=type=="mousePressed"?1:0,clickCount=1}));
         }
+        var traceStarted=await large.Run("window.wwResizeTrace?.start('thumbnail-open-scroll-close')??null");
+        if(sidebarTraceOnly)Need(traceStarted=="true","early ResizeObserver callback trace active");
         start=Point();await Click("viewsManagerToggleButton");
         await Wait(async()=>await large.Run("document.getElementById('viewsManagerToggleButton').getAttribute('aria-expanded')==='true'&&!document.getElementById('thumbnailsView').classList.contains('hidden')&&document.getElementById('thumbnailsView').getClientRects().length>0")=="true","thumbnail sidebar opened");
         await Task.Delay(500);Report("thumbnail-open",start,Point());
+        var openTrace=await large.Run("window.wwResizeTrace?.snapshot()??null");
+        if(openTrace!="null")File.WriteAllText("workload-resize-observer-open.json",openTrace);
         await Scroll("sidebar");
         await Click("viewsManagerToggleButton");await Wait(async()=>await large.Run("document.getElementById('viewsManagerToggleButton').getAttribute('aria-expanded')==='false'")=="true","sidebar closed");
+        if(traceStarted=="true"){
+            await Task.Delay(300);var closeTrace=await large.Run("window.wwResizeTrace.snapshot(true)");
+            File.WriteAllText("workload-resize-observer-close.json",closeTrace);Log("WORKLOAD RESIZE CLOSE TRACE "+closeTrace);
+            var errorsAfterClose=JsonSerializer.Deserialize<string[]>(await large.Run("window.errors"))!;
+            if(allowKnownBaselineSidebar&&errorsAfterClose.Length>0&&errorsAfterClose.All(e=>e==knownBaselineResizeObserver)){
+                Log("WORKLOAD KNOWN BASELINE SIDEBAR CLOSE TOTAL "+errorsAfterClose.Length+" exact warning(s)");
+                Need(true,"baseline sidebar open/scroll/close has only documented warning");
+            }else Need(errorsAfterClose.Length==0,"zero renderer errors after sidebar close");
+        }
+        if(sidebarTraceOnly){
+            Need(!File.Exists(copy)&&hashes.All(k=>HashFixture(k.Key)==k.Value)&&await large.Run("!federDirty(false)")=="true","focused diagnostic ends before any copy/edit or multi-tab workload");
+            Log("WORKLOAD SIDEBAR TRACE TOTAL "+pass+" pass 0 fail; diagnostic only, not throughput proof");return;
+        }
         await Idle("large-after-scroll",2500);
         Need(await large.Run("PDFViewerApplication.pdfDocument.annotationStorage.size===0&&!federDirty(false)")=="true","clean PDF after scrolling");
         start=Point();large.workloadCopyTarget=copy;
