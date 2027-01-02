@@ -1,0 +1,61 @@
+name: Feder legacy compatibility (exact QA6d)
+on:
+  push:
+    branches: [qa/feder-5.11.2-legacy-compat]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  legacy-native:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # This supplemental job deliberately tests the immutable QA6d product,
+      # not a branch's later changes. It never installs or creates a release.
+      - uses: actions/checkout@v4
+        with:
+          ref: 93879aec2375332e3d44fce432156e8e968fb873
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: Verify exact source and rebuild runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne '93879aec2375332e3d44fce432156e8e968fb873') { throw 'Unexpected source commit' }
+          if ((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne '1e596e55c915bc2c47e27dc77e227c6418c65c91b5d434389dae682aa48844a5') { throw 'Unexpected QA6d input archive' }
+          python pack.py
+          if ($LASTEXITCODE) { throw 'pack failed' }
+          python tests/packaging/test-package.py
+          if ($LASTEXITCODE) { throw 'pack validation failed' }
+          if ((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne '1e596e55c915bc2c47e27dc77e227c6418c65c91b5d434389dae682aa48844a5') { throw 'Rebuilt runtime differs from exact QA6d archive' }
+      - name: Build isolated Windows TEST executable
+        shell: pwsh
+        run: |
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if ($LASTEXITCODE) { throw 'TEST build failed' }
+      - name: Legacy native compatibility (strict, synthetic only)
+        shell: pwsh
+        run: |
+          .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-legacy-compat -OnlyTasks textshape5111,toolthrough5111,selectionux5111,modeintent5111,access5111,batchopen5111,startup5113,tabsource5113,renderasync5113,grouptranslation5113,clipboardgeometry5113,textzoom5113,arrows5110,focus5109,wheel5112,shellclean5112,rendertail5112,zoomannotations5112,zoomanchor5112,adjacentanchor5113,fileticket5112,versionprune5112,languageack5112,updaterlease5112,richoverride5112,printcancel5112,clipboard5104,language5106,updatelifecycle5108,dialogs5107,rasterowner5112,copyall5112,atomicstorage5112,storage5111,storagebounty5113,updaterfocus5112,filehashcancel5112,thumblifecycle5112,previewcache5112,editintegrity5112,documentowner5112,session5112,activepointer5112,saveserial5112
+          if ($LASTEXITCODE) { throw 'Legacy native runner failed' }
+          $rows = @(Get-Content -LiteralPath .\qa-legacy-compat\summary.json -Raw | ConvertFrom-Json)
+          if ($rows.Count -ne 45 -or @($rows.Task | Sort-Object -Unique).Count -ne 44) { throw 'Incomplete legacy scenario coverage' }
+          if (@($rows | Where-Object { !$_.Passed -or $_.Timeout }).Count -ne 0) { throw 'Failed legacy scenario' }
+          if (@($rows | Where-Object Task -eq 'wheel5112').Count -ne 2) { throw 'Missing normal or malformed-palette wheel scenario' }
+          $assertions = ($rows | Measure-Object -Property Assertions -Sum).Sum
+          if ($assertions -ne 1114) { throw "Unexpected legacy assertion count: $assertions" }
+          Write-Host "LEGACY COMPATIBILITY TOTAL 45 scenarios, $assertions assertions, 0 fail"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legacy-native-compatibility
+          path: |
+            qa-legacy-compat/summary.json
+            qa-legacy-compat/**/qa32.log
+            qa-legacy-compat/**/anchor-results.json
+            qa-legacy-compat/**/adjacent-results.json
+            qa-legacy-compat/**/thumb-lifecycle-results.json
+          if-no-files-found: warn
