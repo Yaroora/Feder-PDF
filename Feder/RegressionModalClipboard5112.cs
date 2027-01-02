@@ -24,7 +24,7 @@ partial class Desk{
   await Need("JSON.parse(mcRaw).length===1&&JSON.parse(mcRaw)[0].value==='Modal H₂O'","real object copy fixture contains original text");
   // Actual browser modal with explicit focus, no toolbar state change. The
   // clipboard events use only generated fixture DataTransfer, not OS data.
-  await t.Run("window.mcDialog=document.createElement('dialog');mcDialog.id='mcProbe';mcDialog.innerHTML='<button type="button" id="mcButton">Probe</button><textarea id="mcInput">test modal text</textarea>';document.body.append(mcDialog);mcDialog.showModal();document.getElementById('mcButton').focus()");
+  await t.Run("window.mcDialog=document.createElement('dialog');mcDialog.id='mcProbe';mcDialog.innerHTML='<button type=button id=mcButton>Probe</button><textarea id=mcInput>test modal text</textarea>';document.body.append(mcDialog);mcDialog.showModal();document.getElementById('mcButton').focus()");
   try{
    await Need("mcDialog.open&&document.activeElement===document.getElementById('mcButton')","actual modal open and non-text button focused");
    await t.Run("mcTrace.length=0;for(const kind of ['copy','cut','paste'])mcEvent(kind,document.activeElement,kind==='paste')");
