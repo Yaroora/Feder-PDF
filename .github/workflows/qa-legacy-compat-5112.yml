@@ -25,7 +25,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD) -ne '93879aec2375332e3d44fce432156e8e968fb873') { throw 'Unexpected source commit' }
-          if ((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne '1e596e55c915bc2c47e27dc77e227c6418c65c91b5d434389dae682aa48844a5') { throw 'Unexpected QA6d input archive' }
+          if ((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6') { throw 'Unexpected tracked released input archive' }
           python pack.py
           if ($LASTEXITCODE) { throw 'pack failed' }
           python tests/packaging/test-package.py
