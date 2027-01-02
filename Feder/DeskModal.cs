@@ -39,9 +39,18 @@ partial class Desk {
         if(secondary!=null)actions.Add(new(secondary,secondaryResult.ToString(),false));
         actions.Add(new(action,result.ToString(),true));
         var request=new ModalRequest{Tab=t,Allowed=new HashSet<string>(actions.Select(x=>x.value)){DialogResult.Cancel.ToString()}};
-        modal=request;strip.Enabled=false;
+        modal=request;
         try{
             var model=new{id=request.Id,title,description,buttons=actions,cancelValue=DialogResult.Cancel.ToString(),initialValue=actions[0].value,closeLabel=FederLocale.T("Schliessen")};
+            // Native QA shows that disabling the strip blurs a legitimate
+            // WebView control to BODY before showModal can remember it.
+            // Capture the exact DOM reference first. ModalOpen already
+            // blocks native tab actions during this single renderer call.
+            var preparing=t.Run("window.federModal?.prepare?.("+JsonSerializer.Serialize(request.Id)+")===true");
+            if(await Task.WhenAny(preparing,request.RendererFailure.Task)!=preparing){_=ObserveModalTask(preparing);return DialogResult.Cancel;}
+            await preparing;
+            if(request.RendererFailure.Task.IsCompleted||modal!=request||IsDisposed||active!=t)return DialogResult.Cancel;
+            strip.Enabled=false;
             var opening=t.Run("window.federModal?.open("+JsonSerializer.Serialize(model)+")===true");
             if(await Task.WhenAny(opening,request.RendererFailure.Task)!=opening){_=ObserveModalTask(opening);return DialogResult.Cancel;}
             string opened=await opening;

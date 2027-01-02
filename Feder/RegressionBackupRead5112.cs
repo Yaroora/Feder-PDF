@@ -49,7 +49,7 @@ partial class FederWindow{
   Check(Failed(interrupted)&&File.ReadAllBytes(path).SequenceEqual(first)&&VersionsNow().Length==1&&NoParts(),"interrupted private backup leaves original/history intact");
   var success=await Write(next);
   Check(Saved(success)&&File.ReadAllBytes(path).SequenceEqual(next)&&VersionsNow().Length==2&&VersionsNow().Any(v=>File.ReadAllBytes(v).SequenceEqual(first))&&NoParts(),"later successful save publishes exact prior bytes and resumes normally");
-  File.AppendAllText("qa32.log","BACKUP READ TOTAL "+pass+" pass 0 fail; successful changed save removes one original full-file SHA read; conflict may copy before discovering mismatch\n");
+  File.AppendAllText("qa32.log","BACKUP READ METRIC changed save removes one original full-file SHA read; conflict may copy before mismatch\nBACKUP READ TOTAL "+pass+" pass 0 fail\n");
  }
 }
 #endif

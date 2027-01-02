@@ -81,6 +81,8 @@ jobs:
           if($LASTEXITCODE){throw 'stage5 source regression failed'}
           node tests/performance/sidebar-resize-observer.test.cjs baseline-site.zip site.zip
           if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/usability/test-modal-pre-disable-focus-5112.cjs
+          if($LASTEXITCODE){throw 'pre-disable focused modal failed'}
           node tests/usability/test-cross-keyguard-5112.cjs
           if($LASTEXITCODE){throw 'stage5 source regression failed'}
           node tests/usability/test-save-error-details-5112.cjs

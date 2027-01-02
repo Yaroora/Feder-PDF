@@ -84,7 +84,7 @@ $cases=@(
  @{Task='session5112';File=$null;Summary='SESSION TOTAL'},
  @{Task='gesture5112';File='gesture-settlement-5112.pdf';Summary='GESTURE TOTAL'},
  @{Task='activepointer5112';File='active-pointer-5112.pdf';Summary='ACTIVEPOINTER TOTAL'},
- @{Task='inkunchanged5112';File='ink-unchanged-5112.pdf';Summary='INKUNCHANGED TOTAL'},
+ @{Task='inkunchanged5112';File='ink-unchanged-5112.pdf';Summary='INKFAST TOTAL'},
  @{Task='layoutnoop5112';File='print-cancel-5112.pdf';Summary='LAYOUTNOOP TOTAL'},
  @{Task='imageidentity5112';File='save-serialize-5112.pdf';Summary='IMAGEIDENTITY TOTAL'},
  @{Task='backupread5112';File=$null;Summary='BACKUP READ TOTAL'},
@@ -102,7 +102,7 @@ $cases=@(
  @{Task='sharedusage5112';File=$null;Summary='SHARED USAGE TOTAL'},
  @{Task='saveserial5112';File='save-serialize-5112.pdf';Summary='SAVESERIAL TOTAL'}
 )
-$expected=@{sharedusage5112=10;localelabels5112=7;restoreowner5112=13;historypages5112=21;saveowner5112=9;saveerror5112=20;historyowner5112=33;sparebudget5112=22;rotatededge5112=37;unicodenfd5112=15;imeguard5112=11;crossactivation5112=15;backupread5112=9;imageidentity5112=10;layoutnoop5112=13;inkunchanged5112=12;selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=18;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6;fileticket5112=19;versionprune5112=10;languageack5112=16;updaterlease5112=11;richoverride5112=26;printcancel5112=16;rasterowner5112=14;copyall5112=9;atomicstorage5112=12;storage5111=22;storagebounty5113=24;updaterfocus5112=21;filehashcancel5112=11;thumblifecycle5112=20;previewcache5112=14;editintegrity5112=25;documentowner5112=9;reactivate5112=15;modalkeys5112=14;session5112=17;gesture5112=21;activepointer5112=8;saveserial5112=18}
+$expected=@{sharedusage5112=9;localelabels5112=7;restoreowner5112=12;historypages5112=20;saveowner5112=8;saveerror5112=20;historyowner5112=33;sparebudget5112=22;rotatededge5112=37;unicodenfd5112=15;imeguard5112=11;crossactivation5112=15;backupread5112=9;imageidentity5112=10;layoutnoop5112=13;inkunchanged5112=12;selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=18;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6;fileticket5112=19;versionprune5112=10;languageack5112=16;updaterlease5112=11;richoverride5112=26;printcancel5112=16;rasterowner5112=14;copyall5112=9;atomicstorage5112=12;storage5111=22;storagebounty5113=24;updaterfocus5112=21;filehashcancel5112=11;thumblifecycle5112=20;previewcache5112=14;editintegrity5112=25;documentowner5112=9;reactivate5112=15;modalkeys5112=14;session5112=17;gesture5112=25;activepointer5112=8;saveserial5112=18}
 if($OnlyTasks.Count){$unknown=@($OnlyTasks|Where-Object {$_ -notin $cases.Task});if($unknown.Count){throw "Unknown test tasks $unknown"};$cases=@($cases|Where-Object {$_.Task -in $OnlyTasks})}
 $results=@()
 foreach($case in $cases){

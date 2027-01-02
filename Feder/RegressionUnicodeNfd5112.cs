@@ -38,7 +38,7 @@ partial class Desk{
   // each uniformly styled run. No OS clipboard or user data is touched.
   const string rich="<div data-feder-rich-clipboard='1'><div><b>e\u0301</b> <sub>A\u0308</sub></div><div><i>o\u0308</i></div></div>";
   await t.Run("(()=>{const d=new DataTransfer();d.setData('text/plain','e\\u0301 A\\u0308\\no\\u0308');d.setData('text/html',"+JsonSerializer.Serialize(rich)+");unBox.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})()");
-  await Keep("e\u0301 A\u0308\no\u0308","(()=>{let r=readRuns(unBox),a=[];for(const [end,flags] of r)while(a.length<end)a.push(flags);return (a[0]&1)&&(a[1]&1)&&(a[3]&0x40000000)&&(a[4]&0x40000000)&&(a[5]&2)&&(a[6]&2)})()");
+  await Keep("e\u0301 A\u0308\no\u0308","JSON.stringify(readRuns(unBox))===JSON.stringify([[2,1],[3,0],[5,0x40000000],[7,8]])");
   await MouseMode();await t.Run("document.getElementById('write').click()");
   await Need("!federBusy()&&!federDirty(false)&&document.querySelector('#status').dataset.state==='saved'","native save completed with decomposed text",20000);
   var bytes=Convert.ToBase64String(File.ReadAllBytes(t.FilePath!));

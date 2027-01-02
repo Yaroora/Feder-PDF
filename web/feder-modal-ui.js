@@ -1,6 +1,6 @@
 // Shared in-viewer confirmation and notice dialog. Its content never uses HTML.
 (() => {
-  let active = null, activationKey = null;
+  let active = null, activationKey = null, preparedFocus = null;
   const validValue = value => typeof value === 'string' ||
     typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
   const text = value => typeof value === 'string' ? value : '';
@@ -13,6 +13,25 @@
     if (typeof value === 'string') node.textContent = value;
     return node;
   };
+  const focusable = element => !!element && element !== document.body && element !== document.documentElement &&
+    element.isConnected && !element.disabled && !element.closest('[hidden],[inert]') &&
+    element.getClientRects().length > 0 && typeof element.focus === 'function';
+  function prepare(id) {
+    if (active || !validValue(id) || id === '' || document.querySelector('dialog[open]')) return false;
+    const element = document.activeElement;
+    preparedFocus = { id, element: focusable(element) ? element : null };
+    return true;
+  }
+  function takePreviousFocus(id) {
+    const focus = document.activeElement, previous = preparedFocus;
+    preparedFocus = null; // One request may consume this exact reference once.
+    // Disabling the native tab strip can move DOM focus to BODY before
+    // showModal runs. Prefer the exact pre-disable reference only in that
+    // gap, never over a different control the user has since focused.
+    if ((focus === document.body || focus === document.documentElement) &&
+        previous?.id === id && focusable(previous.element)) return previous.element;
+    return focus;
+  }
   function restoreFocus(session) {
     const element = session.previousFocus;
     if (!element || !element.isConnected || typeof element.focus !== 'function' ||
@@ -89,7 +108,7 @@
     const footer = make('footer', 'feder-modal-footer');
     const actions = make('div', 'feder-modal-actions');
     footer.append(actions); dialog.append(header, body, footer);
-    const session = { id: model.id, dialog, input, finished: false, previousFocus: document.activeElement };
+    const session = { id: model.id, dialog, input, finished: false, previousFocus: takePreviousFocus(model.id) };
     const pairs = model.buttons.map(spec => {
       const button = make('button', spec.primary ? 'solid' : '', spec.label);
       button.type = 'button';
@@ -121,6 +140,7 @@
     }
   }
   function close(id) {
+    if (preparedFocus?.id === id) preparedFocus = null;
     return active && active.id === id ? finish(active, null, false) : false;
   }
   // Window-level viewer shortcuts must not act on documents through a modal.
@@ -168,5 +188,5 @@
     if(active&&active.dialog.open)event.stopImmediatePropagation();
   },true);
   window.addEventListener('blur',()=>{activationKey=null;});
-  window.federModal = Object.freeze({ open, close });
+  window.federModal = Object.freeze({ prepare, open, close });
 })();

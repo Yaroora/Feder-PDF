@@ -54,7 +54,7 @@ partial class FederWindow{
    if(previousLimits==null){if(File.Exists(second.Limits))File.Delete(second.Limits);}
    else File.WriteAllBytes(second.Limits,previousLimits);
   }
-  File.AppendAllText("qa32.log","SHARED USAGE TOTAL "+pass+" pass 0 fail; one actual traversal for three simultaneous requests across two tabs\n");
+  File.AppendAllText("qa32.log","SHARED USAGE METRIC one actual traversal for three simultaneous requests across two tabs\nSHARED USAGE TOTAL "+pass+" pass 0 fail\n");
  }
 }
 #endif

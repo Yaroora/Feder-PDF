@@ -225,8 +225,9 @@ internal sealed class Strip:Control{
  void UpdateTabDrop(Point p){
   dragPoint=p;tabDrop=dragging&&down?.Tab is FederWindow source?ResolveTabDrop(source,p):null;
  }
- protected override void OnMouseWheel(MouseEventArgs e){offset-=Math.Sign(e.Delta)*U(165);Arrange(false);UpdateTabDrop(dragPoint);Invalidate();}
+ protected override void OnMouseWheel(MouseEventArgs e){if(desk.ModalOpen)return;offset-=Math.Sign(e.Delta)*U(165);Arrange(false);UpdateTabDrop(dragPoint);Invalidate();}
  protected override void OnMouseMove(MouseEventArgs e){
+  if(desk.ModalOpen){CancelDrag();return;}
   if((down!=null||dragging||dragFromMax)&&(e.Button&MouseButtons.Left)==0)CancelDrag();
   if(dragFromMax&&e.Button==MouseButtons.Left){
    var pos=PointToScreen(e.Location);
@@ -254,6 +255,7 @@ internal sealed class Strip:Control{
  }
  protected override void OnMouseLeave(EventArgs e){hover=null;hoverClose=false;Invalidate();}
  protected override void OnMouseDown(MouseEventArgs e){
+  if(desk.ModalOpen){CancelDrag();return;}
   // A secondary button during an existing left-button operation must not
   // replace its pressed tab, open a menu, or close another tab mid-drag.
   if(e.Button!=MouseButtons.Left&&(down!=null||dragging||dragFromMax))return;
@@ -278,6 +280,7 @@ internal sealed class Strip:Control{
   if(h.Tab!=null&&e.X<h.Box.Right-U(29)){desk.SelectTab(h.Tab);down=h with {Tab=desk.active};}
  }
  protected override void OnMouseUp(MouseEventArgs e){
+  if(desk.ModalOpen){CancelDrag();return;}
   if(e.Button!=MouseButtons.Left)return;
   dragFromMax=false;var d=down;var h=Hit(e.Location);var drop=dragging&&d?.Tab is FederWindow source?ResolveTabDrop(source,e.Location):null;down=null;tabDrop=null;Capture=false;
   if(dragging){

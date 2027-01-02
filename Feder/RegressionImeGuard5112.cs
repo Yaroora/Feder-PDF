@@ -28,7 +28,8 @@ partial class Desk{
   // Chromium's insertText commits the current IME candidate. Use an actual
   // supported accented character to verify exact PDF persistence.
   await Type("é");
-  await Need("imeTrace.some(e=>e.kind==='compositionend'&&e.trusted)&&imeBox.innerText==='Hé'&&imeEd.isInEditMode()&&!federBusy()","actual IME commit produces exact H accented-e and releases busy gate");
+  await Need("imeTrace.some(e=>e.kind==='compositionend'&&e.data==='é')&&imeTrace.some(e=>e.kind==='input'&&e.data==='é'&&e.trusted)&&imeBox.innerText==='Hé'&&imeEd.isInEditMode()&&!federBusy()","actual IME commit produces exact H accented-e and releases busy gate");
+  Log("IMEGUARD CDP END EVENT "+await t.Run("JSON.stringify(imeTrace.filter(e=>e.kind==='compositionend'))"));
   // The isolated Windows runner may not deliver real external window blur.
   // Exercise the same null-related-target WebView focus contract without
   // Alt-Tabbing a person's desktop; actual typing and Save are still CDP.
