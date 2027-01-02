@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.12'
+const FEDER_VERSION='5.10.13'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -326,7 +326,23 @@ const original=async(live=false)=>{
 }
 let structureSaveLock=null,restorePending=null
 function releaseStructureSave(){if(structureSaveLock!==null){document.body.inert=structureSaveLock;structureSaveLock=null}}
-function fail(message){releaseStructureSave();trace('Dateiaktion fehlgeschlagen');manualSave=false;job=null;busy=false;closing=false;again=false;queuedCopy=false;status('Fehler');tell(message);clearTimeout(delay)}
+function clearSaveReceipt(job){if(job){clearTimeout(job.receiptTimer);job.receiptTimer=null}}
+function awaitSaveReceipt(owner){
+ const deadline=performance.now()+60000
+ const retry=()=>{
+  owner.receiptTimer=null
+  if(job!==owner||owner.terminal||!owner.endSent)return
+  if(owner.sourceDoc!==app.pdfDocument||performance.now()>=deadline){
+   owner.terminal=true;fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));return
+  }
+  // Only repeat the terminal query. Data packets are never retransmitted.
+  try{send('save:'+owner.ticket+':end')}catch{}
+  owner.receiptTimer=setTimeout(retry,3000)
+ }
+ clearSaveReceipt(owner)
+ owner.receiptTimer=setTimeout(retry,3000)
+}
+function fail(message){releaseStructureSave();trace('Dateiaktion fehlgeschlagen');manualSave=false;clearSaveReceipt(job);job=null;busy=false;closing=false;again=false;queuedCopy=false;status('Fehler');tell(message);clearTimeout(delay)}
 // Save Copy has its own queued intent. Never turn a copy request into an original write.
 function drainSaveRequests(){
  if(again||closing&&window.federDirty(false)){again=false;void save();return}
@@ -350,6 +366,7 @@ async function save(close=false,copy=false,live=false){
   if(rebase){structureSaveLock=document.body.inert;document.body.inert=true}
   status('Speichern …')
   const bytes=await original(live)
+  if(sourceDoc!==app.pdfDocument){fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));return}
   if(copy){
    app.downloadManager.download(bytes,'',docName,true)
    busy=false;status(dirty?'Geändert':'');drainSaveRequests();return
@@ -371,10 +388,14 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus');break
  case 'next':{
   if(!job||m.ticket!==job.ticket||job.terminal||job.endSent)return
+  if(job.sourceDoc!==app.pdfDocument){
+   try{send('save:'+job.ticket+':abort')}catch{}
+   job.terminal=true;fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));break
+  }
   const prefix='save:'+job.ticket+':'
   const b=job.bytes.subarray(job.offset,job.offset+524288)
   job.offset+=b.length
-  if(!b.length){job.endSent=true;send(prefix+'end')}
+  if(!b.length){job.endSent=true;send(prefix+'end');awaitSaveReceipt(job)}
   else if(b.toBase64)send(prefix+'data:'+b.toBase64())
   else{
    let raw=''
@@ -385,7 +406,7 @@ chrome.webview.addEventListener('message',async({data:m})=>{
  }
  case 'saved':{
   const completed=job;if(!completed||m.ticket!==completed.ticket||completed.terminal||!completed.endSent)break
-  completed.terminal=true
+  completed.terminal=true;clearSaveReceipt(completed)
   lastSaved=Date.parse(m.saved)||Date.now();autoDue=0;trace('Original gespeichert')
   if(completed.at===rev&&completed.sourceDoc===app.pdfDocument){
    if(completed.rebase){
@@ -900,9 +921,28 @@ for(const type of ['pointermove','pointerup','pointercancel'])window.addEventLis
  if(type==='pointermove'){g.preview.move(g.dx,g.dy,g.f,ox,oy);return}
  g.preview.clear();multiDrag=null
  if(Math.hypot(dx,dy)<2)return
+ // A translation must mutate the selected editors rather than copy/delete them.
+ // Copying loses original annotation references, author/comment data and identity.
+ if(g.corner===undefined){translateGroup(members.slice(),g.dx,g.dy);return}
  const c=coordinates(members[0]),anchor=c.toPdf(ox-p.left-c.el.clientLeft,oy-p.top-c.el.clientTop),end=c.toPdf(ox+g.dx-p.left-c.el.clientLeft,oy+g.dy-p.top-c.el.clientTop)
  replaceMany(members.slice(),null,g.index,g.f,end[0]-anchor[0]*g.f,end[1]-anchor[1]*g.f)
 },true)
+function translateGroup(list,dx,dy){
+ if(!list.length||(!dx&&!dy))return
+ const manager=ui(),index=list[0].pageIndex
+ if(!manager||!Number.isFinite(dx)||!Number.isFinite(dy)||!list.every(ed=>editable(ed)&&ed.pageIndex===index))return
+ let plans
+ try{plans=list.map(ed=>ed.federNudgePlan?.(dx,dy))}catch(err){tell(err.message);return}
+ if(plans.some(p=>!p)){tell(tr('Diese Auswahl kann nicht verschoben werden. Textgebundene Markierungen bleiben am Text.'));return}
+ const undo=()=>{for(let i=plans.length-1;i>=0;i--)plans[i].undo();postponeBox()}
+ const apply=()=>{
+  let attempted=0
+  try{for(const plan of plans){attempted++;plan.apply()}}
+  catch(err){for(let i=attempted-1;i>=0;i--)plans[i].undo();throw err}
+  postponeBox()
+ }
+ try{manager.addCommands({cmd:apply,undo,mustExec:true});markMany(list)}catch(err){postponeBox();tell(err.message)}
+}
 function serializeMany(list){
  return list.map(ed=>{
   const d=ed.serialize(true)
@@ -913,43 +953,71 @@ function serializeMany(list){
   return d
  })
 }
+function validSelectionRect(r,allowDegenerate=true){
+ return (Array.isArray(r)||ArrayBuffer.isView(r))&&r.length===4&&Array.from(r).every(Number.isFinite)&&(allowDegenerate?r[0]<=r[2]&&r[1]<=r[3]:r[0]<r[2]&&r[1]<r[3])
+}
 function remapData(source,index,f,tx,ty){
+ if(![f,tx,ty].every(Number.isFinite)||f<=0||!validSelectionRect(source?.rect))throw Error('Keine gültige Auswahl.')
  const d=structuredClone(source)
- function points(arr){
-  const out=Float32Array.from(arr,n=>n===null?NaN:n)
-  for(let i=0;i<out.length;i+=2){out[i]=out[i]*f+tx;out[i+1]=out[i+1]*f+ty}
+ // A custom clipboard payload must never be able to reuse an original PDF
+ // annotation ID; only style/geometry content is copied.
+ delete d.id;delete d.annotationElementId;delete d.popupRef;delete d.comment;delete d.structTreeParentId
+ if(d.bitmapUrl)delete d.bitmapId
+ d.deleted=false
+ function points(arr,allowMissing=true){
+  if((!Array.isArray(arr)&&!ArrayBuffer.isView(arr))||!Number.isInteger(arr.length)||arr.length%2)throw Error('Keine gültige Auswahl.')
+  const out=new Float32Array(arr.length)
+  for(let i=0;i<arr.length;i++){
+   const n=arr[i]
+   // NaN separators in native draw paths are serialized as null by JSON.
+   if(allowMissing&&(n===null||Number.isNaN(n))){out[i]=NaN;continue}
+   if(!Number.isFinite(n))throw Error('Keine gültige Auswahl.')
+   out[i]=n*f+(i%2?ty:tx)
+   if(!Number.isFinite(out[i]))throw Error('Keine gültige Auswahl.')
+  }
   return out
  }
  d.pageIndex=index;d.isCopy=true
- d.rect=Array.from(points(d.rect))
- if(d.paths)for(const k of ['lines','points'])if(d.paths[k])d.paths[k]=d.paths[k].map(points)
- if(d.quadPoints)d.quadPoints=points(d.quadPoints)
- if(d.outlines?.points)d.inkLists=d.outlines.points.map(points)
- if(d.thickness)d.thickness*=f
- if(d.fontSize)d.fontSize*=f
- if(d.federWidth)d.federWidth*=f
+ d.rect=Array.from(points(d.rect,false))
+ if(!validSelectionRect(d.rect)||(source.rect[2]>source.rect[0]&&d.rect[2]===d.rect[0])||(source.rect[3]>source.rect[1]&&d.rect[3]===d.rect[1]))throw Error('Keine gültige Auswahl.')
+ if(d.paths)for(const k of ['lines','points'])if(d.paths[k])d.paths[k]=d.paths[k].map(a=>points(a))
+ if(d.quadPoints){if(d.quadPoints.length%8)throw Error('Keine gültige Auswahl.');d.quadPoints=points(d.quadPoints,false)}
+ if(d.outlines?.points)d.inkLists=d.outlines.points.map(a=>points(a))
+ for(const key of ['thickness','fontSize','federWidth'])if(d[key]!=null){
+  if(!Number.isFinite(d[key])||d[key]<0)throw Error('Keine gültige Auswahl.')
+  d[key]*=f
+  if(!Number.isFinite(d[key]))throw Error('Keine gültige Auswahl.')
+ }
  return d
 }
 async function replaceMany(before,data,index,f,tx,ty){
  if(batchBusy)return
  batchBusy++
- const added=[]
+ const added=[],doc=app.pdfDocument,manager=ui()
  try{
   data??=serializeMany(before)
+  // Validate every transformed item before creating detached editor/draw state.
+  const mapped=data.map(d=>remapData(d,index,f,tx,ty))
   const layer=await sessionLayer(index)
-  for(const d of data){
-   const ed=await layer.deserialize(remapData(d,index,f,tx,ty))
+  if(doc!==app.pdfDocument||manager!==ui())return
+  if(!layer?.div?.isConnected||manager.getLayer(index)!==layer)throw Error('Seite gewechselt.')
+  for(const d of mapped){
+   const ed=await layer.deserialize(d)
+   if(ed){ed.isClone=true;ed.federBatch=true;added.push(ed)}
+   if(doc!==app.pdfDocument||manager!==ui())return
+   if(!layer.div.isConnected||manager.getLayer(index)!==layer)throw Error('Seite gewechselt.')
    if(!ed)throw Error('Element nicht unterstützt.')
-   ed.isClone=true;ed.federBatch=true;added.push(ed)
   }
-  if(!layer.div.isConnected||before.some(e=>e.deleted))throw Error('Seite gewechselt.')
+  if(before.some(e=>e.deleted))throw Error('Seite gewechselt.')
   clearMulti();clearPick()
-  ui().federReplace(before,added)
+  manager.federReplace(before,added)
   markMany(added);changed()
  }catch(err){
-  for(const ed of added)if(!ed.isAttachedToDOM&&ed._drawId!=null)ed.parent?.drawLayer.remove(ed._drawId)
-  tell('Auswahl konnte nicht übernommen werden. '+err.message)
- }finally{batchBusy--}
+  if(doc===app.pdfDocument)tell('Auswahl konnte nicht übernommen werden. '+err.message)
+ }finally{
+  for(const ed of added)if(!ed.isAttachedToDOM&&ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}
+  batchBusy--
+ }
 }
 function selectedItems(){
  if(members.length)return members.filter(editable)
@@ -981,8 +1049,10 @@ window.addEventListener('paste',e=>{
  stop(e)
  try{
   const data=JSON.parse(raw)
-  if(!Array.isArray(data)||!data.length||!data.every(d=>[3,9,13,15,101].includes(d.annotationType)&&d.rect?.length===4&&d.rect.every(Number.isFinite)&&(!d.bitmapUrl||/^data:image\//.test(d.bitmapUrl))))throw Error('Keine gültige Auswahl.')
-  const index=app.pdfViewer.currentPageNumber-1,[x,y,w,h]=app.pdfViewer.getPageView(index).pdfPage.view
+  if(!Array.isArray(data)||!data.length||!data.every(d=>d&&[3,9,13,15,101].includes(d.annotationType)&&validSelectionRect(d.rect)&&(!d.bitmapUrl||/^data:image\//.test(d.bitmapUrl))))throw Error('Keine gültige Auswahl.')
+  const index=app.pdfViewer.currentPageNumber-1,view=app.pdfViewer.getPageView(index)?.pdfPage?.view
+  if(!validSelectionRect(view,false))throw Error('Keine gültige Auswahl.')
+  const [x,y,w,h]=view
   const l=Math.min(...data.map(d=>d.rect[0])),b=Math.min(...data.map(d=>d.rect[1])),r=Math.max(...data.map(d=>d.rect[2])),t=Math.max(...data.map(d=>d.rect[3]))
   const f=Math.min(1,(w-x)/(r-l),(h-y)/(t-b))
   replaceMany([],data,index,f,clamp(16,x-l*f,w-r*f),clamp(-16,y-b*f,h-t*f))
@@ -1124,17 +1194,50 @@ window.federZoomAnchor=(div,origin,pan)=>{
  const cx=origin?.[0]??box.left+viewer.clientLeft+viewer.clientWidth/2
  const cy=origin?.[1]??box.top+viewer.clientTop+viewer.clientHeight/2
  const fx=clamp((cx-prev.left)/prev.width,0,1),fy=clamp((cy-prev.top)/prev.height,0,1)
+ // A rotated sheet's rounded DOM dimensions need not scale exactly like its PDF viewport.
+ // Keep the PDF point for an explicit origin inside the sheet; retain the normalized
+ // fallback for whitespace/presets and the existing per-axis center/clamp policy.
+ let page,point,adjacent
+ if(Array.isArray(origin)){
+  page=app.pdfViewer.getPageView(+div.dataset.pageNumber-1)
+  if(page?.viewport){
+   const x=cx-prev.left-div.clientLeft,y=cy-prev.top-div.clientTop
+   if(x>=0&&y>=0&&x<=Math.min(div.clientWidth,page.viewport.width)&&y<=Math.min(div.clientHeight,page.viewport.height))point=page.viewport.convertToPdfPoint(x,y)
+  }
+  // In continuous rotated flow, the pointer can be on another visible sheet
+  // while the viewer's current page remains the larger visible sheet.
+  if(!point){
+   const hit=document.elementFromPoint(cx,cy)?.closest('.page')
+   if(hit&&hit!==div&&viewer.contains(hit)){
+    const p=app.pdfViewer.getPageView(+hit.dataset.pageNumber-1),r=hit.getBoundingClientRect()
+    if(p?.viewport){
+     const x=cx-r.left-hit.clientLeft,y=cy-r.top-hit.clientTop
+     if(x>=0&&y>=0&&x<=Math.min(hit.clientWidth,p.viewport.width)&&y<=Math.min(hit.clientHeight,p.viewport.height))adjacent={div:hit,page:p,point:p.viewport.convertToPdfPoint(x,y)}
+    }
+   }
+  }
+ }
  return ()=>{
   if(!div.isConnected)return false
-  const r=div.getBoundingClientRect(),height=viewer.clientHeight,width=viewer.clientWidth
-  const dx=r.left+fx*r.width-cx-(pan?.[0]||0)
-  const dy=r.top+fy*r.height-cy-(pan?.[1]||0)
+  let target=div,targetPage=page,targetPoint=point,r=div.getBoundingClientRect()
+  const height=viewer.clientHeight,width=viewer.clientWidth
+  // Only choose an adjacent sheet if it will still be oversized. Retain the
+  // existing current-sheet centering policy when zooming out to small sheets.
+  if(adjacent?.div.isConnected){
+   const next=adjacent.div.getBoundingClientRect()
+   if(next.height>height+18){target=adjacent.div;targetPage=adjacent.page;targetPoint=adjacent.point;r=next}
+  }
+  const [x,y]=targetPoint?targetPage.viewport.convertToViewportPoint(...targetPoint):[fx*r.width,fy*r.height]
+  const dx=r.left+x+(targetPoint?target.clientLeft:0)-cx-(pan?.[0]||0)
+  const dy=r.top+y+(targetPoint?target.clientTop:0)-cy-(pan?.[1]||0)
   const top=r.top-box.top-viewer.clientTop
   const left=viewer.scrollLeft+(r.width<=width?r.left+r.width/2-box.left-viewer.clientLeft-width/2:dx)
-  const nextTop=viewer.scrollTop+(r.height<=height+18?top+(r.height-height)/2:clamp(dy,top,top+r.height-height))
+  // An exact point on an oversized sheet can legitimately leave another page
+  // partially visible. Let the browser clamp to document bounds, not sheet bounds.
+  const nextTop=viewer.scrollTop+(r.height<=height+18?top+(r.height-height)/2:targetPoint?dy:clamp(dy,top,top+r.height-height))
   viewer.scrollLeft=left
   viewer.scrollTop=nextTop
-  if(r.height<=height+18&&app.pdfViewer.currentPageNumber!==+div.dataset.pageNumber)app.pdfViewer.currentPageNumber=+div.dataset.pageNumber
+  if(r.height<=height+18&&app.pdfViewer.currentPageNumber!==+target.dataset.pageNumber)app.pdfViewer.currentPageNumber=+target.dataset.pageNumber
   return true
  }
 }
@@ -1826,7 +1929,9 @@ window.addEventListener('pointerdown',e=>{
  if(!isText()&&app.pdfViewer.annotationEditorMode!==0)return
  if(!ed&&!annotation){
   if(isText()&&focusEditor&&e.target.closest?.('#viewerContainer')){
-   stop(e);hide();finishEdit();ui()?.unselectAll();focusEditor=null
+   stop(e);hide();
+   if(!focusEditor.federDeleteClearedText?.())finishEdit()
+   ui()?.unselectAll();focusEditor=null
    app.pdfViewer.annotationEditorMode={mode:0}
   }
   return
@@ -2052,7 +2157,8 @@ const presets=[['circle','Kreis oder Ellipse'],['square','Rechteck'],['triangle'
 shapeBar.innerHTML=presets.map(([id,t])=>button('draw_'+id,id,'',t)).join('')+'<label for="shapeWeight">Linienstärke</label><input class="numWidth" type="number" id="shapeWeight" min="1" max="20" title="Linienstärke eingeben">'+colors.map((c,i)=>'<button class="shapeDot" title="'+names[i]+'" style="background:'+c+'"></button>').join('')+button('finishPath','check','','Linienzug abschließen (Enter)')+button('endShape','x','','Formen verlassen (Esc)')
 const shapeDots=[...shapeBar.querySelectorAll('.shapeDot')]
 shapeDots.forEach((b,i)=>b.style.backgroundColor=colors[i])
-function resetDraft(){draft?.svg.remove();draft=null}
+let shapeGeneration=0
+function resetDraft(){shapeGeneration++;draft?.svg.remove();draft=null}
 function stopShapes(){
  if(!shapeKind)return
  resetDraft();shapeKind='';shapeBar.hidden=true;document.body.classList.remove('drawingShapes');$('shapes').setAttribute('aria-pressed',false)
@@ -2123,6 +2229,9 @@ async function commitShape(close=false){
  if(close&&pts.length>2)pts.push(pts[0])
  resetDraft()
  if(pts.length<2)return
+ const generation=shapeGeneration,doc=app.pdfDocument,manager=ui()
+ batchBusy++
+ let ed=null
  try{
   const mapped=pts.map(([x,y])=>d.view.convertToPdfPoint(x*d.view.width/d.page.clientWidth,y*d.view.height/d.page.clientHeight))
   const segments=[]
@@ -2135,17 +2244,31 @@ async function commitShape(close=false){
   const rect=[Math.min(...xs)-h,Math.min(...ys)-h,Math.max(...xs)+h,Math.max(...ys)+h]
   shapeColor=validShapeColor(shapeColor);shapeWidth=validShapeWidth(shapeWidth)
   const color=colors[shapeColor].slice(1).match(/../g).map(x=>parseInt(x,16))
-  const doc=app.pdfDocument,layer=await sessionLayer(d.index)
-  if(doc!==app.pdfDocument||!layer?.div?.isConnected)return
-  const ed=await layer.deserialize({annotationType:15,color,thickness:shapeWidth,opacity:1,paths:{points:segments},pageIndex:d.index,rect,rotation:0,deleted:false})
-  layer.add(ed);ui().unselectAll();changed();stopShapes();pickInk(ed)
- }catch(err){console.error(err);tell('Form konnte nicht übernommen werden. '+err.message)}
+  const layer=await sessionLayer(d.index)
+  if(doc!==app.pdfDocument||manager!==ui())return
+  if(!layer?.div?.isConnected||manager.getLayer(d.index)!==layer)throw Error('Die Seite wurde gewechselt.')
+  ed=await layer.deserialize({annotationType:15,color,thickness:shapeWidth,opacity:1,paths:{points:segments},pageIndex:d.index,rect,rotation:0,deleted:false})
+  if(doc!==app.pdfDocument||manager!==ui())return
+  if(!layer.div.isConnected||manager.getLayer(d.index)!==layer)throw Error('Die Seite wurde gewechselt.')
+  if(!ed)throw Error('Form konnte nicht erstellt werden.')
+  layer.add(ed);changed()
+  // Completion may follow a mode or page change. Keep the completed shape,
+  // but do not cancel the user's newer tool or selection.
+  if(generation===shapeGeneration&&shapeKind&&app.pdfViewer.annotationEditorMode===15&&app.pdfViewer.currentPageNumber===d.index+1){
+   ui().unselectAll();stopShapes();pickInk(ed)
+  }
+ }catch(err){if(doc===app.pdfDocument){console.error(err);tell('Form konnte nicht übernommen werden. '+err.message)}}
+ finally{
+  if(ed&&!ed.isAttachedToDOM&&ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}
+  batchBusy--
+ }
 }
 window.addEventListener('pointerdown',e=>{
  if(!shapeKind||e.button!==0||e.ctrlKey||e.pointerType==='touch')return
  const page=e.target.closest?.('.page')
  if(!page||!viewer.contains(page))return
  stop(e)
+ if(batchBusy)return
  if(draft?.page!==page)resetDraft()
  if(!draft){
   const index=+page.dataset.pageNumber-1,view=app.pdfViewer.getPageView(index).viewport
@@ -2672,8 +2795,8 @@ for(const type of ['pointermove','pointerup','pointercancel'])window.addEventLis
 async function rulerStroke(s,x,y){
  const el=s.layer.closest('.page')
  if(!el)return
- const index=+el.dataset.pageNumber-1,layer=ui()?.getLayer(index)
- if(!layer)return
+ const index=+el.dataset.pageNumber-1,doc=app.pdfDocument,manager=ui(),layer=manager?.getLayer(index)
+ if(!doc||!layer?.div?.isConnected)return
  const r=el.getBoundingClientRect(),c=coordinates({pageIndex:index})
  const pt=(x,y)=>c.toPdf(x-r.left-el.clientLeft,y-r.top-el.clientTop)
  const [a,b]=pt(s.x,s.y),[d,f]=pt(x,y)
@@ -2681,11 +2804,18 @@ async function rulerStroke(s,x,y){
  const color=colors[n].slice(1).match(/../g).map(x=>parseInt(x,16))
  const rect=[Math.min(a,d)-h,Math.min(b,f)-h,Math.max(a,d)+h,Math.max(b,f)+h]
  batchBusy++
+ let ed=null
  try{
-  const ed=await layer.deserialize({annotationType:15,color,thickness,opacity:1,paths:{points:[new Float32Array([a,b,d,f])]},pageIndex:index,rect,rotation:0,deleted:false})
+  ed=await layer.deserialize({annotationType:15,color,thickness,opacity:1,paths:{points:[new Float32Array([a,b,d,f])]},pageIndex:index,rect,rotation:0,deleted:false})
+  if(doc!==app.pdfDocument||manager!==ui())return
+  if(!layer.div.isConnected||manager.getLayer(index)!==layer)throw Error('Die Seite wurde gewechselt.')
+  if(!ed)throw Error('Linie konnte nicht erstellt werden.')
   layer.add(ed);changed()
- }catch(err){tell('Linie konnte nicht gezeichnet werden. '+err.message)}
- finally{batchBusy--}
+ }catch(err){if(doc===app.pdfDocument)tell('Linie konnte nicht gezeichnet werden. '+err.message)}
+ finally{
+  if(ed&&!ed.isAttachedToDOM&&ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}
+  batchBusy--
+ }
 }
 function previewNodes(editors,box){
  const parts=new Set(box?[box]:[])

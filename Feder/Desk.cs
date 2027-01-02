@@ -109,7 +109,7 @@ internal sealed partial class Desk:Form {
                 var files=JsonSerializer.Deserialize<string[]>(line??"[]")??[];
                 while((checking||ModalOpen)&&!exiting)await Task.Delay(50,stop.Token);
                 if(exiting)return;
-                if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+                RestoreFromMinimized();
                 Activate();BringToFront();
                 foreach(var path in files.Where(IsPdf))Open(path);
             }catch(OperationCanceledException){return;}catch{await Task.Delay(80);}
@@ -117,13 +117,33 @@ internal sealed partial class Desk:Form {
     }
     Desk(string[] files){
         Text="Feder PDF";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Size=new Size(1320,910);MinimumSize=new Size(760,520);StartPosition=FormStartPosition.CenterScreen;
+        MinimumSize=new Size(760,520);StartPosition=FormStartPosition.Manual;
+        var startupScreen=Screen.FromPoint(Cursor.Position);
+        Bounds=CenteredNormalBounds(startupScreen.WorkingArea,new Size(1320,910),MinimumSize);
         FormBorderStyle=FormBorderStyle.None;BackColor=Color.FromArgb(22,30,35);Padding=new Padding(3);
-        Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized)Padding=new Padding(WindowState==FormWindowState.Maximized?0:3);};
+
         strip=new Strip(this){Dock=DockStyle.Top};
         Controls.Add(host);Controls.Add(strip);
+        Resize+=(_,_)=>{
+            if(WindowState==FormWindowState.Minimized)return;
+            lastNonMinimized=WindowState;
+            var padding=new Padding(WindowState==FormWindowState.Maximized?0:3);
+            if(Padding!=padding)Padding=padding;
+            if(WindowState==FormWindowState.Normal&&IsHandleCreated)ApplyMaximizedBounds(Screen.FromControl(this));
+            strip.Invalidate();
+        };
+        LocationChanged+=(_,_)=>{if(WindowState==FormWindowState.Normal&&IsHandleCreated)ApplyMaximizedBounds(Screen.FromControl(this));};
+        // Set the real native window state before the first visible frame, never fake fullscreen.
+        // Keep a centered, usable normal rectangle so Restore and title-bar drag still work.
+        ApplyMaximizedBounds(startupScreen);
+        lastNonMinimized=FormWindowState.Maximized;
+        WindowState=FormWindowState.Maximized;
+        Padding=Padding.Empty;
         timer.Tick+=(_,_)=>Persist();
         Shown+=(_,_)=>{
+#if TEST
+            startupShownState=WindowState;startupShownBounds=Bounds;startupShownArea=Screen.FromControl(this).WorkingArea;
+#endif
             Directory.CreateDirectory(folder);
             restoring=true;
             State? last=null;
@@ -300,13 +320,25 @@ internal sealed partial class Desk:Form {
             default:if(int.TryParse(command,out int k)&&k>=1&&(k<=n||k==9))SelectTab(tabs[k==9?n-1:k-1]);break;
         }
     }
+    FormWindowState lastNonMinimized=FormWindowState.Normal;
+    static Rectangle CenteredNormalBounds(Rectangle area,Size desired,Size minimum){
+        int w=Math.Max(minimum.Width,Math.Min(desired.Width,area.Width)),h=Math.Max(minimum.Height,Math.Min(desired.Height,area.Height));
+        return new Rectangle(area.Left+Math.Max(0,(area.Width-w)/2),area.Top+Math.Max(0,(area.Height-h)/2),w,h);
+    }
+    static Rectangle RelativeMaximizeBounds(Rectangle monitor,Rectangle area){area.Offset(-monitor.Left,-monitor.Top);return area;}
+    void ApplyMaximizedBounds(Screen screen){
+        var area=RelativeMaximizeBounds(screen.Bounds,screen.WorkingArea);
+        if(MaximizedBounds!=area)MaximizedBounds=area;
+    }
+    void RestoreFromMinimized(){if(WindowState==FormWindowState.Minimized)WindowState=lastNonMinimized;}
     internal void MaximizeOrRestore(){
-        var screen=Screen.FromControl(this);
-        var area=screen.WorkingArea;area.Offset(-screen.Bounds.X,-screen.Bounds.Y);MaximizedBounds=area;
+        if(WindowState!=FormWindowState.Maximized)ApplyMaximizedBounds(Screen.FromControl(this));
         WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;
         strip.Invalidate();
     }
     protected override void WndProc(ref Message m){
+        // System-menu/keyboard maximize must also use the monitor where the normal window is now.
+        if(m.Msg==0x112&&(m.WParam.ToInt64()&0xfff0)==0xf030)ApplyMaximizedBounds(Screen.FromHandle(m.HWnd));
         base.WndProc(ref m);
         if(m.Msg==0x84&&WindowState==FormWindowState.Normal){
             var p=PointToClient(new Point((short)(m.LParam.ToInt64()&65535),(short)(m.LParam.ToInt64()>>16)));

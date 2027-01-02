@@ -32,6 +32,9 @@ partial class FederWindow{
             var bytes=await scan;
             if(request==usageRequest&&!IsDisposed&&!rendererExited)
                 Reply(new{action="usage",bytes,limits=GetLimits()});
+        }catch when(request!=usageRequest||IsDisposed||rendererExited){
+            // Only the newest live waiter owns the error notice, just as it
+            // owns the successful result. A shared task may fail only once.
         }finally{if(ReferenceEquals(usageScan,scan))usageScan=null;}
     }
     void TrimVersions(string versions){

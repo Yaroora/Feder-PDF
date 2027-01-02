@@ -19,17 +19,39 @@ partial class FederWindow {
     sealed record RestoreApproval(string Ticket,string Path,string Baseline,string Id);
     RestoreApproval? approvedRestore;
     WriteOperation? writeOperation;
+    // Terminal receipts retain only small responses, never PDF bytes.
+    const int SaveReceiptLimit=64;
+    readonly Dictionary<string,object> saveReceipts=new(StringComparer.Ordinal);
+    readonly Queue<string> saveReceiptOrder=new();
+    void RememberSaveReceipt(string? ticket,object response){
+        if(ticket==null||saveReceipts.ContainsKey(ticket))return;
+        saveReceipts.Add(ticket,response);saveReceiptOrder.Enqueue(ticket);
+        while(saveReceiptOrder.Count>SaveReceiptLimit)saveReceipts.Remove(saveReceiptOrder.Dequeue());
+    }
+    bool ReplaySaveReceipt(string ticket){
+        if(!saveReceipts.TryGetValue(ticket,out var response))return false;
+        Reply(response);return true;
+    }
     bool writing=>writeOperation!=null;
     string VersionsFor(string path)=>Path.Combine(root,"Versionen",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()))));
     string Versions=>VersionsFor(current!);
 #if TEST
     Func<Task>? holdBeforeCommit,holdBeforeRestoreValidation;
+    Action? beforeFinalReplaceCheck,afterFinalReplaceCheck;
+    Func<string,bool>? suppressTestReply;
 #endif
     static string Hash(string path){
         using var f=File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(f));
     }
-    void Reply(object msg){if(!IsDisposed&&!rendererExited&&view.CoreWebView2!=null)view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(msg));}
+    void Reply(object msg){
+        if(IsDisposed||rendererExited||view.CoreWebView2==null)return;
+        var json=JsonSerializer.Serialize(msg);
+#if TEST
+        if(suppressTestReply?.Invoke(json)==true)return;
+#endif
+        view.CoreWebView2.PostWebMessageAsJson(json);
+    }
     async void Receive(CoreWebView2WebMessageReceivedEventArgs e){
         if(IsDisposed||rendererExited||!e.Source.StartsWith(Origin+"/web/viewer.html?file="))return;
         try{await HandleRequest(e.TryGetWebMessageAsString(),e);}
@@ -45,7 +67,7 @@ partial class FederWindow {
             switch(msg){
                 case string req when req.StartsWith("federUpdate:"):desk.ReceiveUpdateUi(this,req[12..]);break;
                 case string req when req.StartsWith("federModal:"):desk.ReceiveModal(this,req[11..]);break;
-                case string req when req.StartsWith("tab:"):desk.Shortcut(req[4..]);break;
+                case string req when req.StartsWith("tab:"):if(desk.active==this)desk.Shortcut(req[4..]);break;
                 case string req when req.StartsWith("spot:"):if(FilePath!=null&&Position!=req[5..]){Position=req[5..];desk.Schedule();}break;
                 case string req when req.StartsWith("spell:"):
                     var sep=req.IndexOf(':',6);
@@ -162,34 +184,54 @@ partial class FederWindow {
         // Match directly in the received string: a packet can contain 512 KiB
         // of PDF bytes, so slicing its Base64 payload creates large GC objects.
         if(message.AsSpan(commandAt).SequenceEqual("begin")){BeginSave(ticket);return;}
-        if(writeOperation?.Ticket!=ticket)return;
+        if(writeOperation?.Ticket!=ticket){
+            // A lost final acknowledgement can be recovered by repeating end,
+            // never by sending data again. Foreign data/abort stay ignored.
+            if(message.AsSpan(commandAt).SequenceEqual("end"))ReplaySaveReceipt(ticket);
+            return;
+        }
         if(message.AsSpan(commandAt).SequenceEqual("end"))await EndSave();
         else if(message.AsSpan(commandAt).SequenceEqual("abort"))AbortReceiving();
         else if(message.AsSpan(commandAt).StartsWith("data:",StringComparison.Ordinal))WriteChunk(message,commandAt+5);
     }
     void BeginSave(string ticket){
+        if(ReplaySaveReceipt(ticket))return;
         if(writing){
             // A new job must not wait forever or consume an older job's ack.
             // A repeated begin for the same job is simply ignored.
-            if(writeOperation?.Ticket!=ticket)Reply(new{action="save-error",ticket,message=FederLocale.T("Speichern läuft noch. Bitte erneut versuchen.")});
+            if(writeOperation?.Ticket!=ticket){
+                var response=new{action="save-error",ticket,message=FederLocale.T("Speichern läuft noch. Bitte erneut versuchen.")};
+                RememberSaveReceipt(ticket,response);Reply(response);
+            }
             return;
         }
         WriteOperation? op=null;
         try{op=StartWrite(WritePhase.Receiving,ticket);Reply(new{action="next",ticket});}
-        catch(Exception ex){if(op!=null)FinishWrite(op);Reply(new{action="save-error",ticket,message=ex.Message});}
+        catch(Exception ex){
+            if(op!=null)FinishWrite(op);
+            var response=new{action="save-error",ticket,message=ex.Message};
+            RememberSaveReceipt(ticket,response);Reply(response);
+        }
     }
     void WriteChunk(string message,int dataAt){
         var op=writeOperation;
         if(op?.Phase!=WritePhase.Receiving||op.Stream==null)return; // Late packet.
         try{(op.Decoder??=new SaveChunkBuffer()).WriteTo(op.Stream,message.AsSpan(dataAt));Reply(new{action="next",ticket=op.Ticket});}
-        catch(Exception ex){FinishWrite(op);Reply(new{action="save-error",ticket=op.Ticket,message=ex.Message});}
+        catch(Exception ex){
+            FinishWrite(op);
+            var response=new{action="save-error",ticket=op.Ticket,message=ex.Message};
+            RememberSaveReceipt(op.Ticket,response);Reply(response);
+        }
     }
     void AbortReceiving(){
         var op=writeOperation;
         // Once the stream has been handed to the commit/restore path, that
         // operation alone completes and releases its reservation. A late
         // abort cannot delete its input or decrement saving prematurely.
-        if(op?.Phase==WritePhase.Receiving)FinishWrite(op);
+        if(op?.Phase==WritePhase.Receiving){
+            FinishWrite(op);
+            RememberSaveReceipt(op.Ticket,new{action="save-error",ticket=op.Ticket,message=FederLocale.T("Speichern fehlgeschlagen")});
+        }
     }
     // Called on the UI thread only after an actual renderer/browser exit.
     // An orphaned receive has no producer; a native commit/restore still runs
@@ -213,7 +255,7 @@ partial class FederWindow {
         }catch(Exception ex){
             response=new{action="save-error",ticket=op.Ticket,message=ex.Message};
         }finally{FinishWrite(op);}
-        Reply(response);
+        RememberSaveReceipt(op.Ticket,response);Reply(response);
     }
     async Task RestoreWrite(string request){
         int separator=request.IndexOf(':');
@@ -273,8 +315,37 @@ partial class FederWindow {
         var bak=Path.Combine(op.Versions,DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+".pdf");
         File.Copy(op.Path,bak);
         if(Hash(bak)!=op.Baseline)throw new IOException(FederLocale.T("Versionskonflikt. Bitte eine Kopie speichern."));
-        try { File.Replace(staged,op.Path,null); }
-        catch {
+        // ReplaceFile can atomically save the actual overwritten preimage on
+        // the same volume. Keep this separate from the verified version copy:
+        // an external atomic rename can still race a final path comparison.
+        var recovery=Path.Combine(Path.GetDirectoryName(op.Path)!,".Feder-recovery-"+Guid.NewGuid().ToString("N")+".pdf");
+        try {
+#if TEST
+            beforeFinalReplaceCheck?.Invoke();
+#endif
+            // Deny in-place writes during the final check/replace. Delete
+            // sharing is needed by ReplaceFile itself; external atomic
+            // replacement remains possible, so verify the actual preimage.
+            using(var guard=new FileStream(op.Path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
+                if(Convert.ToHexString(SHA256.HashData(guard))!=op.Baseline)
+                    throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
+#if TEST
+                afterFinalReplaceCheck?.Invoke();
+#endif
+                File.Replace(staged,op.Path,recovery);
+            }
+            if(Hash(recovery)!=op.Baseline)
+                throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
+            // The actual preimage is verified and already preserved in bak.
+            // A cleanup failure should not make a verified save appear failed.
+            try{File.SetAttributes(recovery,File.GetAttributes(recovery)&~FileAttributes.ReadOnly);File.Delete(recovery);}catch{}
+        }
+        catch(Exception ex) {
+            // A replacement may already have happened. Never automatically
+            // roll back over a possible newer edit; preserve both files and
+            // expose the exact recovery location instead of acknowledging.
+            if(File.Exists(recovery))
+                throw new IOException(string.Format(FederLocale.T("Dateikonflikt beim Speichern. Die vorherige Datei ist unter {0} gesichert. Bitte Original und Wiederherstellungskopie prüfen."),recovery),ex);
             // A failed replacement must not accumulate duplicate versions.
             try {
                 // Retain the recovery copy if an external actor changed/removed

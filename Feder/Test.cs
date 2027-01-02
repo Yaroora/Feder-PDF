@@ -116,6 +116,14 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="restore"){
      Log("tabs "+tabs.Count+" "+active!.Group?.Name+" "+active.Group?.ColorIndex+" "+active.Group?.Collapsed+" shared="+(tabs[0].Group==tabs[1].Group));
      Bar("restore32");SelectTab(tabs[0]);await Ready(active!);Bar("unfold32");
+   }else if(task=="clipboardgeometry5113"){await TestClipboardGeometry5113();
+   }else if(task=="grouptranslation5113"){await TestGroupTranslation5113();
+   }else if(task=="startup5113"){await TestStartup5113();
+   }else if(task=="tabsource5113"){await TestTabSource5113();
+   }else if(task=="textclear5113"||task=="textclearfinal5113"){await TestTextClearDisposition5113();
+   }else if(task=="textzoom5113"){await TestTextZoomPreserve5113();
+   }else if(task=="renderasync5113"){await TestRenderAsync5113();
+   }else if(task=="adjacentanchor5113"){await TestAdjacentAnchor5113();
    }else if(task=="zoomanchor5112"){await TestZoomAnchor5112();
    }else if(task=="zoomdraft5112"){await TestZoomDraft5112();
    }else if(task=="zoomannotations5112"){await TestZoomAnnotations5112();
@@ -128,6 +136,7 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="groupwidths5112"){await TestGroupWidths5112();
    }else if(task=="resource5112"){await TestResourceBudget5112();
    }else if(task=="memory5112"){await active!.TestMemory5112();
+   }else if(task=="storagebounty5113"){await active!.TestStorageBounty5113();
    }else if(task=="storage5111"){await active!.TestStorage5111();
    }else if(task=="arrows5110"){await TestArrows5110();
    }else if(task=="perf5110"){await TestPerf5110();

@@ -1,0 +1,8 @@
+const fs=require('fs'),path=require('path');
+const o=[null,'<< /Type /Catalog /Pages 2 0 R >>',null,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];const add=s=>(o.push(s),o.length-1);
+const stream='BT /F1 16 Tf 36 800 Td (Feder synthetic group metadata test) Tj ET';const c=add(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
+const a=add('<< /Type /Annot /Subtype /FreeText /Rect [100 650 230 680] /Contents (Imported group alpha) /T (Feder QA Alpha) /M (D:20270102170000Z) /DA (/Helv 11 Tf 0 0.2 0.8 rg) /F 4 /Border [0 0 0] /C [1 1 1] >>');
+const b=add('<< /Type /Annot /Subtype /FreeText /Rect [290 550 420 580] /Contents (Imported group beta) /T (Feder QA Beta) /M (D:20270102170000Z) /DA (/Helv 12 Tf 0.8 0.1 0.1 rg) /F 4 /Border [0 0 0] /C [1 1 1] >>');
+const i=add('<< /Type /Annot /Subtype /Ink /Rect [95 415 253 455] /InkList [[100 420 150 450 250 425]] /Contents (Imported ink comment) /T (Feder QA Ink) /M (D:20270102170000Z) /C [0.2 0.6 0.3] /BS << /W 3 >> /F 4 >>');
+const page=add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /Helv 3 0 R >> >> /Contents ${c} 0 R /Annots [${a} 0 R ${b} 0 R ${i} 0 R] >>`);o[2]=`<< /Type /Pages /Count 1 /Kids [${page} 0 R] >>`;
+let out='%PDF-1.7\n',offsets=[0];for(let n=1;n<o.length;n++){offsets.push(Buffer.byteLength(out));out+=n+' 0 obj\n'+o[n]+'\nendobj\n'}const at=Buffer.byteLength(out);out+=`xref\n0 ${o.length}\n0000000000 65535 f \n`+offsets.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${o.length} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`;fs.writeFileSync(path.join(__dirname,'group-meta-5113.pdf'),out,'ascii');

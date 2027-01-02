@@ -1,0 +1,32 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  onScaleChanging({\n    scale\n  }) {\n    this.commitOrRemove();\n    this.viewParameters.realScale = scale * PixelsPerInch.PDF_TO_CSS_UNITS;",
+    "new": "  federScaleActiveText() {\n    const editor = this.#activeEditor;\n    // A connected FreeText input is not finished merely because its page is repainted.\n    // Do not preserve detached/deleted editors or drawing sessions.\n    return editor?.editorType === \"freetext\" && !editor.deleted &&\n      editor.isInEditMode() && editor.isAttachedToDOM && editor.div?.isConnected &&\n      editor.editorDiv?.isConnected && editor.editorDiv.isContentEditable &&\n      editor.parent?.div?.isConnected && editor.parent.div.contains(editor.div) &&\n      editor.div.contains(editor.editorDiv) ? editor : null;\n  }\n  onScaleChanging({\n    scale\n  }) {\n    if (!this.federScaleActiveText()) this.commitOrRemove();\n    this.viewParameters.realScale = scale * PixelsPerInch.PDF_TO_CSS_UNITS;"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  #cleanup() {\n    for (const editor of this.#editors.values()) {\n      if (editor.isEmpty()) {\n        editor.remove();\n      }\n    }\n  }",
+    "new": "  #cleanup(except = null) {\n    for (const editor of this.#editors.values()) {\n      if (editor !== except && editor.isEmpty()) {\n        editor.remove();\n      }\n    }\n  }"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  update({\n    viewport\n  }) {\n    this.#uiManager.commitOrRemove();\n    this.#cleanup();\n    const oldRotation = this.viewport.rotation;\n    const rotation = viewport.rotation;\n    this.viewport = viewport;",
+    "new": "  update({\n    viewport\n  }) {\n    const oldRotation = this.viewport.rotation;\n    const rotation = viewport.rotation;\n    // Repaint and deferred zoom redraw must retain the same active text draft,\n    // including an intentionally empty draft. Rotation still commits normally.\n    const preserveText = oldRotation === rotation ? this.#uiManager.federScaleActiveText() : null;\n    if (!preserveText) this.#uiManager.commitOrRemove();\n    this.#cleanup(preserveText);\n    this.viewport = viewport;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  clearSelection() {\n    const selection = document.getSelection();\n    if (!selection || selection.isCollapsed) {\n      return;\n    }",
+    "new": "  clearSelection(preserveActiveText = false) {\n    const selection = document.getSelection();\n    if (!selection || selection.isCollapsed) {\n      return;\n    }\n    // A selection inside the active text input is part of its editing state,\n    // unlike a PDF text selection. Only the scale path opts in to preserving it.\n    const box = preserveActiveText && this.#annotationEditorUIManager?.federScaleActiveText()?.editorDiv;\n    if (box && box.contains(selection.anchorNode) && box.contains(selection.focusNode)) return;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.clearSelection();\n    const federZoomPage = noScroll",
+    "new": "    this.clearSelection(true);\n    const federZoomPage = noScroll"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  isEmpty() {\n    return !this.editorDiv || this.editorDiv.textContent.trim() === \"\";\n  }\n  remove() {\n    this.isEditing = false;",
+    "new": "  isEmpty() {\n    return !this.editorDiv || this.editorDiv.textContent.trim() === \"\";\n  }\n  federDeleteClearedText() {\n    // Called only by an explicit user click away from a cleared persisted text.\n    // Keep generic cleanup/eviction and new empty drafts on their original paths.\n    if (!this.annotationElementId || this.deleted || !this.isInEditMode() ||\n        !this.isEmpty() || !this.isAttachedToDOM || !this.div?.isConnected ||\n        !this.editorDiv?.isConnected || !this.editorDiv.isContentEditable ||\n        !this.div.contains(this.editorDiv) || !this.parent?.div?.isConnected ||\n        !this.parent.div.contains(this.div) || this._uiManager.getActive() !== this ||\n        !this.#content.trim()) return false;\n    // Restore the last committed editor model before deleting it as one command.\n    // Undo then restores the same PDF annotation, text, style and geometry;\n    // the existing deleted-annotation serializer receives a nonempty tombstone.\n    this.#setContent();\n    this.disableEditMode();\n    this._uiManager.federErase(this);\n    if (this._uiManager.getActive() === this) this._uiManager.setActiveEditor(null);\n    return true;\n  }\n  remove() {\n    this.isEditing = false;"
+  }
+]
