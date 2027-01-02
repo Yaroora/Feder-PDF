@@ -7,7 +7,7 @@ partial class Desk{
   async Task Need(string js,string label,int timeout=15000){
    var end=Environment.TickCount64+timeout;
    do{if(await t.Run("Boolean("+js+")")=="true"){Log("PASS GESTURE "+label);pass++;return;}await Task.Delay(45);}while(Environment.TickCount64<end);
-   throw new Exception("FAIL GESTURE "+label+" "+await t.Run("JSON.stringify({mode:giV.annotationEditorMode,busy:federBusy(),capture:window.giCaptures,shape:window.giShape?.serializeDraw(true),preview:document.getElementById('objectBox')?.style.translate,notice:document.querySelector('#notice')?.textContent,errors:window.errors})"));
+   throw new Exception("FAIL GESTURE "+label+" "+await t.Run("JSON.stringify({mode:giV.annotationEditorMode,busy:federBusy(),capture:window.giCaptures,captureIds:window.giIds&&[...giIds].map(id=>[id,giViewer.hasPointerCapture(id)]),actualContainer:window.giViewer===giV.container,exactOriginal:window.giShape&&giGeo(giShape)===window.giOriginal,exactAfter:window.giShape&&giGeo(giShape)===window.giAfter,preview:document.getElementById('objectBox')?.style.translate,notice:document.querySelector('#notice')?.textContent,errors:window.errors})"));
   }
   async Task Mouse(string type,double[] p,int buttons=0){
    await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type,x=p[0],y=p[1],button=type=="mouseMoved"?"none":"left",buttons,clickCount=1}));
@@ -21,7 +21,7 @@ partial class Desk{
    await t.Run("document.getElementById('shapes').click();document.getElementById('draw_"+kind+"').click()");
    await Need("giV.annotationEditorMode===15&&giU().getMode()===15&&giU().getLayer(0)?.federReady()&&document.body.classList.contains('drawingShapes')","shape "+kind+" ready");
   }
-  await t.Run("window.giV=PDFViewerApplication.pdfViewer;window.giU=()=>giV._layerProperties.annotationEditorUIManager;window.giInk=()=>[...giU().getEditors(0)].filter(e=>e.editorType==='ink'&&!e.deleted&&!e.isEmpty());window.giGeo=e=>JSON.stringify(e.serializeDraw(true));window.giCaptures=[];window.giCaptureAbort=new AbortController();for(const k of ['gotpointercapture','lostpointercapture'])window.addEventListener(k,e=>{if(e.target===giV.container)giCaptures.push({kind:k,id:e.pointerId,trusted:e.isTrusted})},{capture:true,signal:giCaptureAbort.signal});localStorage.federAuto='off';window.dispatchEvent(new StorageEvent('storage',{key:'federAuto'}));giV.currentScaleValue='page-fit';giV.currentPageNumber=1;giV.update()");
+  await t.Run("window.giV=PDFViewerApplication.pdfViewer;window.giU=()=>giV._layerProperties.annotationEditorUIManager;window.giInk=()=>[...giU().getEditors(0)].filter(e=>e.editorType==='ink'&&!e.deleted&&!e.isEmpty());window.giGeo=e=>JSON.stringify(e.serializeDraw(true));window.giCaptures=[];window.giViewer=document.getElementById('viewerContainer');window.giIds=new Set();window.giOwn=()=>[...giIds].find(id=>giViewer.hasPointerCapture(id))??null;window.giNativeSet=Element.prototype.setPointerCapture;Element.prototype.setPointerCapture=function(id){const result=giNativeSet.call(this,id);giIds.add(id);giCaptures.push({kind:'native-set',id,target:this.id||this.className?.baseVal||this.className,owned:this.hasPointerCapture(id)});return result};window.giCaptureAbort=new AbortController();for(const k of ['gotpointercapture','lostpointercapture'])window.addEventListener(k,e=>{giIds.add(e.pointerId);giCaptures.push({kind:k,id:e.pointerId,trusted:e.isTrusted,buttons:e.buttons,target:e.target?.id||e.target?.className?.baseVal||e.target?.className,owned:giViewer.hasPointerCapture(e.pointerId)})},{capture:true,signal:giCaptureAbort.signal});localStorage.federAuto='off';window.dispatchEvent(new StorageEvent('storage',{key:'federAuto'}));giV.currentScaleValue='page-fit';giV.currentPageNumber=1;giV.update()");
   await Need("giV.currentPageNumber===1&&giV.getPageView(0).renderingState===3","synthetic PDF ready");
   await ShapeMode("circle");
   var a=await P(.18,.18);var b=await P(.46,.43);
@@ -31,12 +31,16 @@ partial class Desk{
   var p=JsonSerializer.Deserialize<double[]>(await t.Run("(()=>{const r=document.getElementById('objectBox').getBoundingClientRect();return [(r.left+r.right)/2,(r.top+r.bottom)/2]})()"))!;
   var q=new[]{p[0]+30,p[1]+17};
   await Mouse("mousePressed",p,1);await Mouse("mouseMoved",q,1);
-  await Need("federBusy()&&giGeo(giShape)===giOriginal&&giCaptures.some(e=>e.kind==='gotpointercapture'&&e.trusted)&&!!document.getElementById('objectBox').style.translate","actual shape drag is preview-only and owns real pointer capture");
-  await t.Run("window.giPointer=giCaptures.find(e=>e.kind==='gotpointercapture').id;giV.container.releasePointerCapture(giPointer)");
+  await Need("federBusy()&&giGeo(giShape)===giOriginal&&giOwn()!==null&&!!document.getElementById('objectBox').style.translate","actual shape drag is preview-only and owns real pointer capture");
+  // Confirm real browser ownership directly. The late observer may not
+  // receive gotpointercapture while the product owns the pointer stream.
+  await t.Run("window.giPointer=giOwn();if(giPointer===null)throw Error('No actual capture');giViewer.releasePointerCapture(giPointer);if(giViewer.hasPointerCapture(giPointer))throw Error('Native release did not clear ownership')");
+  Log("GESTURE NATIVE CAPTURE BEFORE LOSS "+await t.Run("JSON.stringify({id:giPointer,trace:giCaptures,owned:giViewer.hasPointerCapture(giPointer)})"));
   // Chromium dispatches pending lostpointercapture before the next pointer
   // event. Keep the mouse button held to prove loss (not ordinary pointerup).
-  await Mouse("mouseMoved",q,1);
-  await Need("giCaptures.some(e=>e.kind==='lostpointercapture'&&e.trusted&&e.id===giPointer)&&!federBusy()&&giGeo(giShape)!==giOriginal","trusted capture loss settles last preview with shape identity unchanged");
+  await Mouse("mouseMoved",new[]{q[0]+1,q[1]+1},1);
+  await Need("!giViewer.hasPointerCapture(giPointer)&&!federBusy()&&giGeo(giShape)!==giOriginal","actual native capture release while physically held settles last preview with shape identity unchanged");
+  Log("GESTURE NATIVE CAPTURE AFTER LOSS "+await t.Run("JSON.stringify({id:giPointer,trace:giCaptures,owned:giViewer.hasPointerCapture(giPointer)})"));
   await t.Run("window.giAfter=giGeo(giShape)");await Mouse("mouseReleased",q);
   await Need("giGeo(giShape)===giAfter&&!federBusy()","later physical release cannot apply an additional movement");
   await t.Run("giU().undo()");await Need("giGeo(giShape)===giOriginal","one Undo restores exact original paths after interrupted move");
@@ -44,8 +48,8 @@ partial class Desk{
   // A real preview with explicit pointercancel must roll back, not settle.
   p=JsonSerializer.Deserialize<double[]>(await t.Run("(()=>{const r=document.getElementById('objectBox').getBoundingClientRect();return [(r.left+r.right)/2,(r.top+r.bottom)/2]})()"))!;q=new[]{p[0]+18,p[1]+12};
   await t.Run("giCaptures.length=0");await Mouse("mousePressed",p,1);await Mouse("mouseMoved",q,1);
-  await Need("federBusy()&&giGeo(giShape)===giAfter&&giCaptures.some(e=>e.kind==='gotpointercapture')","second real drag preview ready for explicit cancellation");
-  await t.Run("giV.container.dispatchEvent(new PointerEvent('pointercancel',{pointerId:giCaptures.find(e=>e.kind==='gotpointercapture').id,pointerType:'mouse',buttons:0,bubbles:true,cancelable:true}))");
+  await Need("federBusy()&&giGeo(giShape)===giAfter&&giOwn()!==null","second real drag preview ready for explicit cancellation");
+  await t.Run("giViewer.dispatchEvent(new PointerEvent('pointercancel',{pointerId:giOwn(),pointerType:'mouse',buttons:0,bubbles:true,cancelable:true}))");
   await Mouse("mouseReleased",q);
   await Need("!federBusy()&&giGeo(giShape)===giAfter","explicit pointercancel rolls preview back, not commit");
   // Hold actual layer readiness during shape creation; style can legitimately
@@ -71,7 +75,7 @@ partial class Desk{
    await Need("!document.getElementById('printDesk').open","actual Escape still closes print dialog");
    await Key("s","KeyS",83,2);await Key("o","KeyO",79,2);
    await Need("giShortcuts.includes('write')&&giShortcuts.includes('open')","ordinary file shortcuts remain active outside modal");
-  }finally{await t.Run("document.getElementById('printDesk')?.close();document.getElementById('open').onclick=giOpen;document.getElementById('write').onclick=giWrite;window.federSave=giSave;giCaptureAbort.abort()");}
+  }finally{await t.Run("document.getElementById('printDesk')?.close();document.getElementById('open').onclick=giOpen;document.getElementById('write').onclick=giWrite;window.federSave=giSave;Element.prototype.setPointerCapture=giNativeSet;giCaptureAbort.abort()");}
   await Need("window.errors.length===0","no runtime errors");
   Log("GESTURE TOTAL "+pass+" pass 0 fail");
  }

@@ -50,7 +50,7 @@ body{overflow:hidden;--fed-h:52px}
 @media(max-width:950px){#fed button span{display:none}#fed i{margin:0 3px}}
 @media(max-width:640px){#fed strong,#fed i{display:none}#fed button{padding:0 6px}#fed{overflow-x:auto}}
 }
-@media print{#fed,#welcome,#notice,#tools,#cutbar,#cropframe,#sourceBox{display:none!important}}
+@media print{#fed,#welcome,#notice,#federSaveError,#tools,#cutbar,#cropframe,#sourceBox{display:none!important}}
 @media screen{
 .cutting .page,.cutting .page *{cursor:crosshair!important;touch-action:none;user-select:none}
 #cutbar{top:auto;bottom:22px;left:50%;transform:translateX(-50%);display:flex;width:max-content;max-width:96vw;align-items:center;gap:12px;padding:9px 13px}

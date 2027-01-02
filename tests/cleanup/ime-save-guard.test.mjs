@@ -10,9 +10,13 @@ function engine(s){
  composingText:true,dirty:false,busy:false,block:false,batchBusy:0,objectDrag:null,multiDrag:null,straight:null,active:0,textMove:null,textWidthDrag:null,manualSave:true,focusEditor:null,closing:false,cutting:false,rev:1,docName:'fixture.pdf',again:false,queuedCopy:false,autoSaveBlocked:()=>ctx.composingText,
  autoDue:0,delay:0,clearTimeout(){},schedule:()=>events.push('schedule'),tell:m=>events.push(['notice',m]),finishEdit:()=>events.push('finishEdit'),status:m=>events.push(['status',m]),
  savedFeedback:()=>events.push('feedback'),drainSaveRequests:()=>events.push('drain'),original:async()=>new Uint8Array([1,2]),crypto:{randomUUID:()=> 'ticket'},send:m=>events.push(['send',m]),
- fail:m=>events.push(['fail',m]),tr:m=>m,job:null}
+ fail:m=>events.push(['fail',m]),tr:m=>m,job:null,saveIntentDoc:null,saveOwnerDoc:null}
  vm.createContext(ctx)
- vm.runInContext(take(s,'window.federDirty=(commit=true)=>','app.eventBus.on(\'pagesedited\'')+take(s,'async function save(close=false,copy=false,live=false){','window.federSave=save')+take(s,'window.federBusy=()=>','window.federTabState='),ctx)
+ // Extract the actual save ownership functions if present, rather than mock
+ // them away. The release used no document-owned intent, so the comparator
+ // remains valid for both versions.
+ const ownership=s.includes('function ownSaveIntents(doc){')?take(s,'function resetSaveIntents(){','function settleObsoleteSave('):''
+ vm.runInContext(ownership+take(s,'window.federDirty=(commit=true)=>','app.eventBus.on(\'pagesedited\'')+take(s,'async function save(close=false,copy=false,live=false){','window.federSave=save')+take(s,'window.federBusy=()=>','window.federTabState='),ctx)
  return{ctx,events}
 }
 const a=engine(s)
@@ -22,7 +26,7 @@ assert.deepEqual(a.events,[])
 assert.equal(a.ctx.window.federBusy(),true)
 console.log('PASS composition-aware host dirty/idle queries do not finalize candidate text')
 await a.ctx.save()
-assert.deepEqual(a.events,[['notice','Bitte die Bearbeitung zuerst abschließen.']]);assert.equal(a.ctx.manualSave,false);assert.equal(a.ctx.job,null)
+assert.deepEqual(a.events,[['notice','Bitte die Bearbeitung zuerst abschließen.']]);assert.equal(a.ctx.manualSave,false);assert.equal(a.ctx.job,null);assert.equal(a.ctx.saveIntentDoc,null);assert.equal(a.ctx.saveOwnerDoc,null)
 console.log('PASS manual Save during composition notices and does not commit or send')
 a.events.length=0;await a.ctx.save(false,false,true);assert.deepEqual(a.events,['schedule'])
 console.log('PASS live auto-save remains deferred during composition')
@@ -30,6 +34,7 @@ a.events.length=0;a.ctx.composingText=false;a.ctx.dirty=true;assert.equal(a.ctx.
 await a.ctx.save()
 assert.deepEqual(a.events,['finishEdit','finishEdit',['status','Speichern …'],['send','save:ticket:begin']])
 assert.equal(a.ctx.job.sourceDoc,a.ctx.app.pdfDocument)
+if(s.includes('function ownSaveIntents(doc){')){assert.equal(a.ctx.saveIntentDoc,a.ctx.app.pdfDocument);assert.equal(a.ctx.saveOwnerDoc,a.ctx.app.pdfDocument)}
 console.log('PASS ordinary Save after composition end resumes same native protocol')
 if(baseline){
  const b=engine(baseline);assert.equal(b.ctx.window.federDirty(),false);assert.deepEqual(b.events,['finishEdit']);assert.equal(b.ctx.window.federBusy(),false)

@@ -8,5 +8,10 @@
     "file": "build/pdf.worker.mjs",
     "old": " if(!g||g>=f.nGlyph||/\\p{Mark}|\\p{Cf}|[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff]/u.test(ch))throw error('Zeichen U+'+ch.codePointAt(0).toString(16).toUpperCase()+' wird von der PDF-Schrift nicht unterstützt.');",
     "new": " if(!g||g>=f.nGlyph||/\\p{Mark}|\\p{Cf}|[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff]/u.test(glyphText))throw error('Zeichen U+'+glyphText.codePointAt(0).toString(16).toUpperCase()+' wird von der PDF-Schrift nicht unterstützt.');"
+  },
+  {
+    "file": "build/pdf.worker.mjs",
+    "old": " if(!g){let at=sub.indexOf(ch),isSub=at>=0;if(!isSub)at=sup.indexOf(ch);if(at>=0){g=f.glyph(plain.charCodeAt(at));scale=.75;rise=isSub?-.2:.34;}else if(/[\\u2090-\\u209c\\u2071\\u207f]/u.test(ch)){const a=ch.normalize('NFKD');if(a.length===1&&/[a-z]/.test(a)){g=f.glyph(a.charCodeAt(0));scale=.75;rise=ch.codePointAt(0)>=0x2090?-.2:.34;}}}\n if(!g&&customArrows.has(ch.codePointAt(0))){const id=4+f.id;if(!fonts.has(id))fonts.set(id,{id,custom:true,width:()=>1000,nGlyph:65536,map:new Map(),entries:[]});f=fonts.get(id);g=ch.codePointAt(0);}\n",
+    "new": " if(!g){let at=sub.indexOf(glyphText),isSub=at>=0;if(!isSub)at=sup.indexOf(glyphText);if(at>=0){g=f.glyph(plain.charCodeAt(at));scale=.75;rise=isSub?-.2:.34;}else if(/[\\u2090-\\u209c\\u2071\\u207f]/u.test(glyphText)){const a=glyphText.normalize('NFKD');if(a.length===1&&/[a-z]/.test(a)){g=f.glyph(a.charCodeAt(0));scale=.75;rise=glyphText.codePointAt(0)>=0x2090?-.2:.34;}}}\n if(!g&&customArrows.has(glyphText.codePointAt(0))){const id=4+f.id;if(!fonts.has(id))fonts.set(id,{id,custom:true,width:()=>1000,nGlyph:65536,map:new Map(),entries:[]});f=fonts.get(id);g=glyphText.codePointAt(0);}\n"
   }
 ]

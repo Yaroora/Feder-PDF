@@ -50,7 +50,7 @@ partial class FederWindow{
   File.WriteAllBytes(path,first);
   var item="2027-01-01 00-00-01-123.pdf";Directory.CreateDirectory(Versions);
   File.WriteAllBytes(Path.Combine(Versions,item),original);
-  var restore=Ticket();approvedRestore=new RestoreApproval(restore,path,baseline!,item);
+  var restore=Ticket();approvedRestore=new RestoreApproval(restore,path,baseline!,item,Hash(Path.Combine(Versions,item)));
   await Run("window.qaAtomicRestore=[];chrome.webview.addEventListener('message',e=>{if(e.data.action==='restore-error')qaAtomicRestore.push(e.data)})");
   holdBeforeRestoreValidation=()=>{File.WriteAllBytes(writeOperation!.Staged,foreign);return Task.CompletedTask;};
   try{await HandleRequest("restore:"+restore+":"+item);}finally{holdBeforeRestoreValidation=null;}

@@ -87,5 +87,9 @@ try{
  await assert.rejects(save('e\u0301',[[1,1],[2,0]]),/U\+301/);check(true,'mixed style inside composed cluster fails safely rather than losing accent style')
  await assert.rejects(save('q\u0301'),/U\+301/);check(true,'noncomposable mark still fails safely')
  await assert.rejects(save('\u0301'),/U\+301/);check(true,'standalone combining mark still fails safely')
+ // Canonical negation overlays must not select the original un-negated
+ // arrow's custom fallback. These composed scalars lack bundled glyphs.
+ await assert.rejects(save('⇒\u0338'),/U\+21CF/i);check(true,'unsupported negated right arrow cannot silently render unnegated arrow')
+ await assert.rejects(save('⇔\u0338'),/U\+21CE/i);check(true,'unsupported negated double arrow cannot silently render unnegated arrow')
  console.log('TOTAL '+pass+' real packed worker save/reopen checks')
 }finally{fs.rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:50})}

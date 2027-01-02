@@ -45,6 +45,27 @@ body {
 #federLoad::before {border-color:var(--f-line-strong);border-top-color:var(--f-accent)}
 #mainContainer,#viewerContainer,.preferencePanels,dialog,#tools{scrollbar-width:thin;scrollbar-color:var(--f-line-strong) transparent}
 #viewerContainer .page {color-scheme:light}
+#federSaveError {
+ position:fixed;left:12px;top:calc(var(--toolbar-height, 32px) + 64px);z-index:224900;
+ box-sizing:border-box;width:min(354px,calc(100vw - 24px));max-height:calc(100vh - 112px);
+ display:flex;flex-direction:column;gap:9px;padding:12px;overflow:auto;
+ color:var(--f-text);background:var(--f-surface);border:1px solid var(--f-line);
+ border-radius:var(--f-panel-radius);box-shadow:var(--f-shadow);font:13px var(--f-font);
+}
+#federSaveError h2 {margin:0;font:600 14px/1.35 var(--f-font);color:var(--f-error)}
+#federSaveErrorDetail {
+ box-sizing:border-box;width:100%;min-height:40px;max-height:22vh;resize:vertical;
+ color:var(--f-text);background:var(--f-field);border:1px solid var(--f-line-strong);
+ padding:7px;border-radius:var(--f-radius);font:13px/1.4 var(--f-font);overflow:auto;
+}
+#federSaveError footer {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+#federSaveError button {
+ min-width:0;height:auto;min-height:30px;white-space:normal;padding:6px 10px;
+ color:var(--f-text);background:var(--f-raised);border:0;border-radius:var(--f-radius);font:600 13px var(--f-font);
+}
+#federSaveError button:hover {background:var(--f-hover)}
+#federSaveError :focus-visible {outline:2px solid var(--f-accent);outline-offset:2px}
+
 #fed {background:var(--f-top);color:var(--f-text);border-bottom:1px solid var(--f-line);padding:0 12px;gap:3px;font:600 13px var(--f-font);scrollbar-width:none}
 #fed strong {font:700 18px var(--f-font);letter-spacing:-.42px;gap:6px;margin-right:10px}
 #fed strong svg {width:22px;height:22px}
@@ -120,6 +141,9 @@ body:not(.start) #fed #status {display:flex;flex-direction:row;align-items:cente
 #tools:has(#swatches) label{border-color:var(--f-line)}
 #tools .historyRow{justify-content:space-between;padding-inline:9px;font-variant-numeric:tabular-nums}
 #tools .historyRow small{color:var(--f-muted);white-space:nowrap}
+#tools .historyRow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tools .historyPager{display:flex;gap:6px;margin:3px 0 6px}
+#tools .historyPager button{flex:1;min-width:0;width:auto;white-space:normal;font-size:12px}
 #cutbar #accept,#editorUndoBar #editorUndoBarUndoButton,.fmodal .solid,#printDesk #pdGo {background:var(--f-accent);color:var(--f-on)}
 #cutbar #accept:hover:enabled,.fmodal .solid:hover:enabled,#printDesk #pdGo:hover:enabled {background:var(--f-accent-over);color:var(--f-on)}
 #editorUndoBar {--message-bar-bg-color:var(--f-surface);--message-bar-icon-color:var(--f-accent);--message-bar-fg-color:var(--f-text)}

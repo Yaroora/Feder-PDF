@@ -11,7 +11,7 @@ function load(zip){
  vm.runInContext(`
  const PixelsPerInch={PDF_TO_CSS_UNITS:4/3}, AnnotationMode={ENABLE_FORMS:2},TextLayerMode={ENABLE:1},RenderingStates={INITIAL:0,FINISHED:3};
  const DEFAULT_LAYER_PROPERTIES={},AppOptions={get:()=>1},genericl10n_GenericL10n=class {},OutputScale=class{sx=1;sy=1;limitCanvas(){return false}};
- const document={createElement:()=>({className:'',style:{height:'',setProperty(){},removeProperty(){}},setAttribute(){},hasChildNodes(){return !!this.children}})};
+ const document={createElement:()=>{const properties=new Map(),attributes=new Map();return {className:'',style:{height:'',getPropertyValue:n=>properties.get(n)?.value??'',getPropertyPriority:n=>properties.get(n)?.priority??'',setProperty(n,value,priority=''){properties.set(n,{value:String(value),priority:String(priority)})},removeProperty(n){const value=this.getPropertyValue(n);properties.delete(n);return value}},getAttribute:n=>attributes.get(n)??null,setAttribute(n,value){attributes.set(n,String(value))},hasChildNodes(){return !!this.children}}}};
  const setLayerDimensions=(div,v)=>{div.style.height=String(v.height);div.dimensionCalls=(div.dimensionCalls||0)+1};
  class BasePDFPageView{constructor(o){this.id=o.id;this.renderingQueue=o.renderingQueue;this.canvas=null;this.renderingState=0}}
  class Util{${util}}

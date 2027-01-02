@@ -173,6 +173,11 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="rotatededge5112"){await TestRotatedEdge5112();
    }else if(task=="sparebudget5112"){await TestSpareBudget5112();
    }else if(task=="historyowner5112"){await TestHistoryOwner5112();
+   }else if(task=="saveerror5112"){await TestSaveError5112();
+   }else if(task=="saveowner5112"){await TestSaveOwner5112();
+   }else if(task=="historypages5112"){await TestHistoryPages5112();
+   }else if(task=="restoreowner5112"){await TestRestoreOwner5112();
+   }else if(task=="sharedusage5112"){await TestSharedUsage5112();
    }else if(task=="atomicstorage5112"){await TestAtomicStorage5112();
    }else if(task=="fileticket5112"){await TestFileTicket5112();
    }else if(task=="versionprune5112"){await active!.TestVersionPrune5112();
@@ -190,6 +195,7 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
     }else if(task=="modalkeys5112"){ await TestModalKeys5112();
     }else if(task=="dialogs5107"){ await TestDialogs5107();
     }else if(task=="languageack5112"){ await TestLanguageAck5112();
+    }else if(task=="localelabels5112"){await TestLocaleLabels5112();
     }else if(task=="language5106"){ await TestLanguage5106();
    }else if(task=="updateui5106"){ await TestUpdateUi5106();
    }else if(task=="cleanup5106"){ RegressionCleanup5106.Run(Path.Combine(Environment.CurrentDirectory,"cleanup-fixtures"));Log("CLEANUP PASS");

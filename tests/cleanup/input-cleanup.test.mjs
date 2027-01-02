@@ -37,14 +37,15 @@ if(before)check('released malformed palette fails its actual startup expression;
  assert.equal(palette('{').pen[0],0)
 })
 
-function panelScenario(s,{opened=false,anchor=false,pending=null,action=false,restore=false,attached=true,disabled=false,repeat=1}={}){
- let writes=0,focus=0
+function panelScenario(s,{opened=false,anchor=false,pending=null,action=false,restore=false,attached=true,disabled=false,repeat=1,history=false,paged=false}={}){
+ let writes=0,focus=0,messages=[]
  const b={isConnected:attached,disabled,setAttribute(k,v){assert.equal(k,'aria-expanded');assert.equal(v,'false');writes++},focus(o){assert.equal(o.preventScroll,true);focus++}}
  const panel={_hidden:!opened,get hidden(){return this._hidden},set hidden(v){this._hidden=v;writes++},removeAttribute(){writes++}}
- const ctx={panel,panelAnchor:anchor?b:null,panelKeyAction:action?()=>{}:null,pendingHistory:pending?{...pending}:null}
- vm.runInNewContext(extract(s,'function cancelHistory(){','function requestHistory()')+extract(s,'function hide(restoreFocus=false){',"panel.addEventListener('focusout'"),ctx)
+ const historyButton=history&&anchor?b:{}
+ const ctx={panel,panelAnchor:anchor?b:null,panelKeyAction:action?()=>{}:null,pendingHistory:pending?{...pending}:null,FEDER_HISTORY_PAGES:paged,$:id=>{assert.equal(id,'history');return historyButton},send:m=>messages.push(m)}
+ vm.runInNewContext(extract(s,'function cancelHistory(){','function requestHistory(')+extract(s,'function hide(restoreFocus=false){',"panel.addEventListener('focusout'"),ctx)
  for(let n=0;n<repeat;n++)ctx.hide(restore)
- return {writes,focus,hidden:panel.hidden,anchor:!!ctx.panelAnchor,action:!!ctx.panelKeyAction,pending:plain(ctx.pendingHistory)}
+ return {writes,focus,hidden:panel.hidden,anchor:!!ctx.panelAnchor,action:!!ctx.panelKeyAction,pending:plain(ctx.pendingHistory),messages}
 }
 check('already closed popup performs zero DOM writes even with repeated page pointerdowns',()=>{
  const a=panelScenario(src,{repeat:10000});assert.equal(a.writes,0)
@@ -53,7 +54,7 @@ check('already closed popup performs zero DOM writes even with repeated page poi
 check('open toolbar/context popup still closes and focus is restored only when requested and valid',()=>{
  for(const anchor of [false,true])for(const restore of [false,true])for(const attached of [false,true])for(const disabled of [false,true]){
   const opts={opened:true,anchor,restore,attached,disabled,action:true};const a=panelScenario(src,opts)
-  assert.deepEqual(a,{writes:anchor?4:3,focus:anchor&&restore&&attached&&!disabled?1:0,hidden:true,anchor:false,action:false,pending:null})
+  assert.deepEqual(a,{writes:anchor?4:3,focus:anchor&&restore&&attached&&!disabled?1:0,hidden:true,anchor:false,action:false,pending:null,messages:[]})
   if(before)assert.deepEqual(a,panelScenario(before,opts))
  }
 })
@@ -63,6 +64,14 @@ check('hidden pending history token and legacy response are still cancelled, not
   assert.deepEqual(a.pending,tagged?null:{tagged,wanted:false,id:'1'})
   if(before)assert.deepEqual(a,panelScenario(before,o))
  }
+})
+
+if(src.includes("send('history-close')"))check('paged History sends close once for its own anchor, never a closed panel or unrelated popup',()=>{
+ const opts={opened:true,anchor:true,history:true,paged:true,pending:{tagged:true,wanted:true,id:'1'},repeat:100}
+ const a=panelScenario(src,opts);assert.equal(a.writes,4);assert.equal(a.pending,null);assert.deepEqual(a.messages,['history-close'])
+ assert.deepEqual(panelScenario(src,{...opts,history:false}).messages,[])
+ assert.deepEqual(panelScenario(src,{...opts,paged:false}).messages,[])
+ assert.deepEqual(panelScenario(src,{opened:false,anchor:false,history:true,paged:true,repeat:100}).messages,[])
 })
 
 const eventKinds=['pointermove','pointerup','pointercancel']

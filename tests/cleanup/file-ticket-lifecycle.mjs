@@ -4,20 +4,20 @@ import vm from 'node:vm';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const here=path.dirname(fileURLToPath(import.meta.url));
-const candidate=fs.readFileSync(path.join(here,'../../web/feder.js'),'utf8').replace(/\r\n/g,'\n');
+const candidate=fs.readFileSync(process.argv[2]||path.join(here,'../../web/feder.js'),'utf8').replace(/\r\n/g,'\n');
 function take(s,a,b){const i=s.indexOf(a),j=s.indexOf(b,i);assert(i>=0&&j>i,[a,b]);return s.slice(i,j)}
 const helper=take(candidate,'const taggedFileLoads=','$(\'open\').onclick');
 const load=take(candidate," case 'load':{"," case 'next':{");
 const error=take(candidate," case 'load-error':"," case 'restore-approved':{");
 function engine(tagged){
- let n=0,uid=0;const sent=[],opened=[],revoked=[],notices=[],loadStates=[],live=new Map();
- const ctx={globalThis:null,window:{},FEDER_FILE_TOKENS:tagged,blobFile:null,job:null,lastSaved:0,resumeSpot:null,docName:'',dirty:true,autosave:true,
+ let n=0,uid=0;const sent=[],opened=[],revoked=[],notices=[],loadStates=[],clearedErrors=[],live=new Map();
+ const ctx={globalThis:null,window:{},FEDER_FILE_TOKENS:tagged,blobFile:null,job:null,lastSaved:0,resumeSpot:null,docName:'',dirty:true,autosave:true,saveErrorOwner:null,clearSaveError:(owner,restore)=>{if(ctx.saveErrorOwner===owner){clearedErrors.push([owner,restore]);ctx.saveErrorOwner=null}},
   crypto:{randomUUID:()=>`00000000-0000-4000-8000-${String(++uid).padStart(12,'0')}`},chrome:{webview:{postMessageWithAdditionalObjects:(m,a)=>sent.push([m,a[0]])}},
   tell:x=>notices.push(x),tr:x=>x,loading:x=>loadStates.push(x),status:()=>{},URL:{createObjectURL:f=>{const u='blob:test/'+(++n);live.set(u,f);return u},revokeObjectURL:u=>{revoked.push(u);live.delete(u)}},
-  app:{open:async o=>{opened.push(live.get(o.url));if(ctx.failOpen)throw Error('synthetic open failure');if(ctx.pauseOpen)await ctx.pauseOpen}}};
+  app:{pdfDocument:null,open:async o=>{const file=live.get(o.url);opened.push(file);if(ctx.failOpen)throw Error('synthetic open failure');if(ctx.pauseOpen)await ctx.pauseOpen;ctx.app.pdfDocument={file}}}};
  ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(helper+'\nasync function onMessage(m){switch(m.action){'+load+error+'}}',ctx);
  const evaluate=s=>vm.runInContext(s,ctx);
- return {ctx,sent,opened,revoked,notices,loadStates,live,evaluate,post:f=>ctx.window.federFile(f),receive:m=>ctx.onMessage(m)};
+ return {ctx,sent,opened,revoked,notices,loadStates,clearedErrors,live,evaluate,post:f=>ctx.window.federFile(f),receive:m=>ctx.onMessage(m)};
 }
 let n=0;function check(label,fn){fn();n++;console.log('PASS '+label)}
 const a={name:'a.pdf',bytes:[1,2]},b={name:'b.pdf',bytes:[3,4]},c={name:'c.pdf',bytes:[5]};
@@ -47,4 +47,8 @@ const stale=engine(true);let release;stale.ctx.pauseOpen=new Promise(r=>release=
 check('older asynchronous open completion cannot retire new active URL',()=>{assert.equal(stale.live.size,1);assert.equal([...stale.live.values()][0],b);assert.equal(stale.ctx.docName,'b.pdf')});
 const concurrentError=engine(true);let finishOpen;concurrentError.ctx.pauseOpen=new Promise(r=>finishOpen=r);concurrentError.post(a);const waiting=concurrentError.receive({action:'load',ticket:concurrentError.sent[0][0].slice(5)});concurrentError.post(b);await concurrentError.receive({action:'load-error',ticket:concurrentError.sent[1][0].slice(5),message:'B failed'});
 check('another tagged pre-load failure does not hide accepted A loader',()=>{assert.deepEqual(concurrentError.loadStates,[true]);assert.deepEqual(concurrentError.notices,['B failed'])});finishOpen();await waiting;
+const card=engine(true);card.post(a);await card.receive({action:'load',ticket:card.sent.at(-1)[0].slice(5)});const cardOwner=card.ctx.app.pdfDocument;card.ctx.saveErrorOwner=cardOwner;card.post(b);card.ctx.failOpen=true;await assert.rejects(card.receive({action:'load',ticket:card.sent.at(-1)[0].slice(5)}));card.ctx.failOpen=false;
+check('failed new File leaves old persistent save error owned by original',()=>{assert.equal(card.ctx.saveErrorOwner,cardOwner);assert.equal(card.clearedErrors.length,0)});
+card.post(c);await card.receive({action:'load',ticket:card.sent.at(-1)[0].slice(5)});
+check('successful replacement clears exact old save-error owner without restoring stale focus',()=>{assert.equal(card.ctx.saveErrorOwner,null);assert.equal(card.clearedErrors.length,1);assert.deepEqual(card.clearedErrors[0],[cardOwner,false])});
 console.log('FILE TICKET SOURCE TOTAL '+n+' pass 0 fail');

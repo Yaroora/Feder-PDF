@@ -83,6 +83,12 @@ jobs:
           if($LASTEXITCODE){throw 'stage5 source regression failed'}
           node tests/usability/test-cross-keyguard-5112.cjs
           if($LASTEXITCODE){throw 'stage5 source regression failed'}
+          node tests/usability/test-save-error-details-5112.cjs
+          if($LASTEXITCODE){throw 'stage5b regression failed'}
+          node tests/cleanup/stale-save-owner.test.mjs
+          if($LASTEXITCODE){throw 'stage5b regression failed'}
+          node tests/usability/test-locale-labels-5112.mjs
+          if($LASTEXITCODE){throw 'stage5b regression failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
@@ -104,7 +110,7 @@ jobs:
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-critical -OnlyTasks atomicstorage5112,storage5111,storagebounty5113,textshape5111,session5112
       - name: New focused cleanup gates
         shell: pwsh
-        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-stage5 -OnlyTasks imeguard5112,unicodenfd5112,inkunchanged5112,layoutnoop5112,imageidentity5112,backupread5112,crossactivation5112,rotatededge5112,sparebudget5112,historyowner5112
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-stage5 -OnlyTasks imeguard5112,unicodenfd5112,inkunchanged5112,layoutnoop5112,imageidentity5112,backupread5112,crossactivation5112,rotatededge5112,sparebudget5112,historyowner5112,saveerror5112,saveowner5112,historypages5112,restoreowner5112,localelabels5112,sharedusage5112,gesture5112,modalkeys5112,reactivate5112
       - name: Serial native WebView2 regressions
         shell: pwsh
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-clean-run
