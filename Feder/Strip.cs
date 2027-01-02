@@ -23,6 +23,7 @@ internal sealed class Strip:Control{
  }
  readonly Desk desk;
  readonly List<Item> items=new();
+ readonly GroupHeaderWidthCache groupWidths=new();
  record Item(Rectangle Box,string Kind,FederWindow? Tab=null,TabGroup? Group=null);
  record TabDrop(FederWindow Anchor,bool After,TabGroup? Group,int MarkerX);
  TabDrop? tabDrop; Point dragPoint;
@@ -66,7 +67,7 @@ internal sealed class Strip:Control{
   foreach(var t in desk.tabs){
    var g=t.Group;
    if(g!=null&&prev!=g){
-    int w=Math.Clamp(TextRenderer.MeasureText(g.Name,Font).Width+U(30),U(62),U(174));
+    int w=Math.Clamp(groupWidths.Get(g.Name,Font,DeviceDpi)+U(30),U(62),U(174));
     list.Add((g,null,w));fixedW+=w;
    }
    prev=g;

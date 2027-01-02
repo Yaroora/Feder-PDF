@@ -14,6 +14,7 @@ partial class FederWindow {
         internal readonly string? Ticket=ticket;
         internal WritePhase Phase=phase;
         internal FileStream? Stream;
+        internal SaveChunkBuffer? Decoder;
     }
     sealed record RestoreApproval(string Ticket,string Path,string Baseline,string Id);
     RestoreApproval? approvedRestore;
@@ -57,11 +58,11 @@ partial class FederWindow {
                 case "theme:light":desk.Theme(true);break;
                 case "theme:dark":desk.Theme(false);break;
                 case "ready":SetReady();break;
-                case "usage":Usage();break;
+                case "usage":await Usage();break;
                 case "checkUpdates": if(desk.active==this) _=desk.CheckUpdates(true);break; case string req when req.StartsWith("language:"): if(desk.active==this)await desk.RequestLanguage(req[9..]);break;
                 case string req when req.StartsWith("limits:"):
                     var numbers=req[7..].Split(',').Select(int.Parse).ToArray();
-                    File.WriteAllText(Limits,JsonSerializer.Serialize(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)}));Usage();break;
+                    File.WriteAllText(Limits,JsonSerializer.Serialize(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)}));await Usage();break;
                 case "file":
                     if(e?.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file || !file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Bitte eine lokale PDF auswählen."));
                     string path=Path.GetFullPath(file.Path);
@@ -142,7 +143,8 @@ partial class FederWindow {
         return op;
     }
     static void CloseWriteStream(WriteOperation op){
-        var file=op.Stream;op.Stream=null;file?.Dispose();
+        var file=op.Stream;op.Stream=null;
+        try{file?.Dispose();}finally{op.Decoder?.Dispose();op.Decoder=null;}
     }
     void FinishWrite(WriteOperation op){
         if(!ReferenceEquals(writeOperation,op))return;
@@ -155,13 +157,15 @@ partial class FederWindow {
     async Task HandleSaveRequest(string message){
         int separator=message.IndexOf(':',5);
         if(separator<0||!Guid.TryParseExact(message.AsSpan(5,separator-5),"D",out _))return;
-        string ticket=message[5..separator], command=message[(separator+1)..];
-        if(command=="begin"){BeginSave(ticket);return;}
-        // No data, end or abort from another transaction may affect this one.
+        string ticket=message[5..separator];
+        int commandAt=separator+1;
+        // Match directly in the received string: a packet can contain 512 KiB
+        // of PDF bytes, so slicing its Base64 payload creates large GC objects.
+        if(message.AsSpan(commandAt).SequenceEqual("begin")){BeginSave(ticket);return;}
         if(writeOperation?.Ticket!=ticket)return;
-        if(command=="end")await EndSave();
-        else if(command=="abort")AbortReceiving();
-        else if(command.StartsWith("data:"))WriteChunk(command);
+        if(message.AsSpan(commandAt).SequenceEqual("end"))await EndSave();
+        else if(message.AsSpan(commandAt).SequenceEqual("abort"))AbortReceiving();
+        else if(message.AsSpan(commandAt).StartsWith("data:",StringComparison.Ordinal))WriteChunk(message,commandAt+5);
     }
     void BeginSave(string ticket){
         if(writing){
@@ -174,10 +178,10 @@ partial class FederWindow {
         try{op=StartWrite(WritePhase.Receiving,ticket);Reply(new{action="next",ticket});}
         catch(Exception ex){if(op!=null)FinishWrite(op);Reply(new{action="save-error",ticket,message=ex.Message});}
     }
-    void WriteChunk(string message){
+    void WriteChunk(string message,int dataAt){
         var op=writeOperation;
         if(op?.Phase!=WritePhase.Receiving||op.Stream==null)return; // Late packet.
-        try{op.Stream.Write(Convert.FromBase64String(message[5..]));Reply(new{action="next",ticket=op.Ticket});}
+        try{(op.Decoder??=new SaveChunkBuffer()).WriteTo(op.Stream,message.AsSpan(dataAt));Reply(new{action="next",ticket=op.Ticket});}
         catch(Exception ex){FinishWrite(op);Reply(new{action="save-error",ticket=op.Ticket,message=ex.Message});}
     }
     void AbortReceiving(){

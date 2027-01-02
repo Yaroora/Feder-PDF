@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.11'
+const FEDER_VERSION='5.10.12'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -22,6 +22,7 @@ window.addEventListener('keydown',e=>{
  if(cmd){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessage('tab:'+cmd)}
 },true)
 import icons from './icons.js'
+import {createWheelZoomQueue} from './feder-wheel-queue.mjs'
 import './feder-modal-ui.js'
 import './feder-update-ui.js'
 for(const href of ['./feder-modal-ui.css','./feder-update-ui.css']){const css=document.createElement('link');css.rel='stylesheet';css.href=href;document.head.append(css)}
@@ -80,20 +81,47 @@ function pageReady(){
  })
 }
 for(const name of ['pagerendered','pagesloaded','updateviewarea'])app.eventBus.on(name,()=>{if(!loader.hidden)pageReady()})
+// Ordinary Ctrl-wheel input is evaluated in order, but laid out once per frame.
+// A changed pointer origin is flushed first so each anchor keeps its meaning.
+const wheelZoom=createWheelZoomQueue({
+ snapshot:()=>({doc:app.pdfDocument,scale:app.pdfViewer?.currentScale,
+  rotation:app.pdfViewer?.pagesRotation,mode:app.pdfViewer?.scrollMode,
+  left:viewer.scrollLeft,top:viewer.scrollTop,
+  allowed:!!app.pdfDocument&&!app.pdfViewer.isInPresentationMode&&
+   document.visibilityState!=='hidden'&&!app.overlayManager.active&&
+   !active&&!cutting&&!objectDrag&&!batchBusy&&!multiDrag&&!textMove&&!textWidthDrag}),
+ apply:(factor,origin)=>app.updateZoom(null,factor,origin),
+ requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:id=>cancelAnimationFrame(id)
+})
+app.federWheelZoom=(ticks,origin)=>{flushPinch();wheelZoom.push(ticks,origin)}
+// A pointerdown was already hit-tested: never move its page during capture.
+// New editing gestures cancel only the still-unpainted wheel remainder.
+window.addEventListener('pointerdown',()=>{wheelZoom.cancel();cancelPinch()},true)
+window.addEventListener('keydown',()=>wheelZoom.flush(),true)
+window.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)wheelZoom.flush()},true)
+window.addEventListener('blur',()=>wheelZoom.cancel())
+document.addEventListener('visibilitychange',()=>{if(document.hidden)wheelZoom.cancel()})
 // Native Windows precision touchpads send small Ctrl-wheel deltas, even during momentum scrolling.
 let pinchFrame=0,pinchOrigin,pinchAmount=0,physicalCtrl=false
+function cancelPinch(){
+ if(pinchFrame)cancelAnimationFrame(pinchFrame)
+ pinchFrame=0;pinchAmount=0
+}
+function flushPinch(){
+ if(pinchFrame)cancelAnimationFrame(pinchFrame)
+ pinchFrame=0;const d=pinchAmount;pinchAmount=0
+ if(d&&app.pdfDocument)app.updateZoom(null,Math.exp(Math.max(-.55,Math.min(.55,d))),pinchOrigin)
+}
 window.addEventListener('keydown',e=>{if(e.key==='Control')physicalCtrl=true},true)
 window.addEventListener('keyup',e=>{if(e.key==='Control')physicalCtrl=false},true)
 window.addEventListener('blur',()=>{physicalCtrl=false;pinchAmount=0})
 window.addEventListener('wheel',e=>{
  if((!viewer.contains(e.target)&&!e.target.closest?.('#multiBox,#objectBox'))||!e.ctrlKey||e.deltaMode!==0||physicalCtrl||Math.abs(e.deltaY)>=100||!app.pdfDocument||!e.deltaY)return
+ wheelZoom.flush()
  e.preventDefault();e.stopImmediatePropagation()
  if(active||cutting||objectDrag||batchBusy||multiDrag||textMove||multiDrag||batchBusy)return
  pinchOrigin=[e.clientX,e.clientY];pinchAmount-=e.deltaY/100
- if(!pinchFrame)pinchFrame=requestAnimationFrame(()=>{
-  pinchFrame=0;const d=pinchAmount;pinchAmount=0
-  if(d&&app.pdfDocument)app.updateZoom(null,Math.exp(Math.max(-.55,Math.min(.55,d))),pinchOrigin)
- })
+ if(!pinchFrame)pinchFrame=requestAnimationFrame(flushPinch)
 },{capture:true,passive:false})
 
 function installPageGestures(){
@@ -1083,10 +1111,13 @@ window.federZoomAnchor=(div,origin,pan)=>{
   if(!page?.viewport)return null
   const point=page.viewport.convertToPdfPoint(origin[0]-r.left-el.clientLeft,origin[1]-r.top-el.clientTop)
   return ()=>{
-   if(!el.isConnected)return
+   if(!el.isConnected)return false
    const b=el.getBoundingClientRect(),[x,y]=page.viewport.convertToViewportPoint(...point)
-   viewer.scrollLeft+=b.left+el.clientLeft+x-origin[0]-(pan?.[0]||0)
-   viewer.scrollTop+=b.top+el.clientTop+y-origin[1]-(pan?.[1]||0)
+   const left=viewer.scrollLeft+b.left+el.clientLeft+x-origin[0]-(pan?.[0]||0)
+   const top=viewer.scrollTop+b.top+el.clientTop+y-origin[1]-(pan?.[1]||0)
+   viewer.scrollLeft=left
+   viewer.scrollTop=top
+   return true
   }
  }
  const prev=div.getBoundingClientRect(),box=viewer.getBoundingClientRect()
@@ -1094,13 +1125,17 @@ window.federZoomAnchor=(div,origin,pan)=>{
  const cy=origin?.[1]??box.top+viewer.clientTop+viewer.clientHeight/2
  const fx=clamp((cx-prev.left)/prev.width,0,1),fy=clamp((cy-prev.top)/prev.height,0,1)
  return ()=>{
+  if(!div.isConnected)return false
   const r=div.getBoundingClientRect(),height=viewer.clientHeight,width=viewer.clientWidth
   const dx=r.left+fx*r.width-cx-(pan?.[0]||0)
   const dy=r.top+fy*r.height-cy-(pan?.[1]||0)
   const top=r.top-box.top-viewer.clientTop
-  viewer.scrollLeft+=r.width<=width?r.left+r.width/2-box.left-viewer.clientLeft-width/2:dx
-  viewer.scrollTop+=r.height<=height+18?top+(r.height-height)/2:clamp(dy,top,top+r.height-height)
+  const left=viewer.scrollLeft+(r.width<=width?r.left+r.width/2-box.left-viewer.clientLeft-width/2:dx)
+  const nextTop=viewer.scrollTop+(r.height<=height+18?top+(r.height-height)/2:clamp(dy,top,top+r.height-height))
+  viewer.scrollLeft=left
+  viewer.scrollTop=nextTop
   if(r.height<=height+18&&app.pdfViewer.currentPageNumber!==+div.dataset.pageNumber)app.pdfViewer.currentPageNumber=+div.dataset.pageNumber
+  return true
  }
 }
 function sizeFlow(){
@@ -2437,7 +2472,12 @@ window.addEventListener('keydown',e=>{
 },true)
 app.eventBus.on('annotationeditormodechanged',()=>{if(picked&&!ink()||auxiliary&&app.pdfViewer.annotationEditorMode===0)clearPick();state()
  if(picked||auxiliary)state()})
-for(const type of ['scalechanging','rotationchanging','annotationeditorstateschanged'])app.eventBus.on(type,()=>{if(picked)requestAnimationFrame(syncPicked)})
+let pickedSyncFrame=0
+function schedulePickedSync(){
+ if(!picked||pickedSyncFrame)return
+ pickedSyncFrame=requestAnimationFrame(()=>{pickedSyncFrame=0;if(picked)syncPicked()})
+}
+for(const type of ['scalechanging','rotationchanging','annotationeditorstateschanged'])app.eventBus.on(type,schedulePickedSync)
 {
  const nativePrint=window.print.bind(window)
  const dlg=document.createElement('dialog')

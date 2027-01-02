@@ -28,7 +28,12 @@ partial class Desk {
         Check(await Wait(()=>Js(second,"document.getElementById('federUpdatePanel').hidden&&!document.getElementById('federUpdateIndicator').hidden")),"new tab mirrors hidden download");
         await second.Run("document.getElementById('federUpdateIndicator').click()");
         Check(await Wait(async()=>updateUi.open&&await Js(second,"!document.getElementById('federUpdatePanel').hidden&&document.getElementById('federUpdatePercent').textContent==='82%'")),"indicator reopens live download");
+        await tab.Run("window.hiddenUpdateMessages=0;chrome.webview.addEventListener('message',e=>{if(e.data.action==='federUpdateUI')hiddenUpdateMessages++})");
+        SetUpdateUi(updateUi with{percent=83});SetUpdateUi(updateUi with{percent=84});
+        Check(await Wait(()=>Js(second,"document.getElementById('federUpdatePercent').textContent==='84%'")),"active tab receives current download progress");
+        Check(await Js(tab,"hiddenUpdateMessages===0"),"hidden tab is not awakened for progress updates");
         SelectTab(tab);await Ready(tab);
+        Check(await Wait(()=>Js(tab,"document.getElementById('federUpdatePercent').textContent==='84%'")),"returning tab immediately receives latest progress snapshot");
         Check(await Wait(()=>Js(tab,"!document.getElementById('federUpdatePanel').hidden")),"switch back mirrors visible state");
         Check(!token.IsCancellationRequested,"tab switching does not cancel");
         await tab.Run("document.documentElement.dataset.skin='light'");
@@ -39,6 +44,15 @@ partial class Desk {
         Check(await Wait(()=>Task.FromResult(token.IsCancellationRequested)),"cancel button cancels explicitly");
         updateCancel=null;UpdateIdle();
         Check(await Wait(()=>Js(tab,"document.getElementById('federUpdateCentre').hidden")),"idle removes update card and indicator");
+        SetUpdateUi(new(NewUpdateId(),"ready",false,"Update ready",primary:"Restart",indicator:"Update ready"));
+        SelectTab(second);await Ready(second,false);
+        Check(await Wait(()=>Js(second,"document.getElementById('federUpdatePanel').dataset.kind==='ready'&&!document.getElementById('federUpdateIndicator').hidden")),"hidden tab receives ready state on activation");
+        SetUpdateUi(new(NewUpdateId(),"error",true,"Synthetic update error",primary:"OK",indicator:"Update error"));
+        SelectTab(tab);await Ready(tab);
+        Check(await Wait(()=>Js(tab,"document.getElementById('federUpdatePanel').dataset.kind==='error'&&!document.getElementById('federUpdatePanel').hidden")),"hidden tab receives error state on activation");
+        UpdateIdle();SelectTab(second);await Ready(second,false);
+        Check(await Wait(()=>Js(second,"document.getElementById('federUpdateCentre').hidden")),"cancelled or idle update clears on activation");
+        SelectTab(tab);await Ready(tab);
         // Keep the offer active in the second tab. The hidden viewer's stale
         // actions must not affect it, but the old view must recover on return.
         SetUpdateUi(new(NewUpdateId(),"offer",true,"Update available",primary:"Download",secondary:"Later",skipLabel:"Skip"));

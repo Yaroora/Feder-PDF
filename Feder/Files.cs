@@ -11,10 +11,28 @@ partial class FederWindow{
     }
     string Limits=>Path.Combine(root,Profile,"limits.json");
     int[] GetLimits()=>File.Exists(Limits)?JsonSerializer.Deserialize<int[]>(File.ReadAllText(Limits))!:[15,256];
-    void Usage(){
+    Task<long>? usageScan;
+    int usageRequest;
+#if TEST
+    Func<string,Task<long>>? usageScanner;
+#endif
+    static Task<long> ScanUsage(string folder)=>Task.Run(()=>Directory.Exists(folder)
+        ?new DirectoryInfo(folder).EnumerateFiles("*.pdf",SearchOption.AllDirectories).Sum(f=>f.Length):0L);
+    async Task Usage(){
+        var request=++usageRequest;
         var folder=Path.Combine(root,"Versionen");
-        var bytes=Directory.Exists(folder)?new DirectoryInfo(folder).EnumerateFiles("*.pdf",SearchOption.AllDirectories).Sum(f=>f.Length):0;
-        Reply(new{action="usage",bytes,limits=GetLimits()});
+        // Filesystem enumeration can be slow on a large history or antivirus-
+        // scanned disk. Share the in-flight scan without blocking the UI.
+        var scan=usageScan??=
+#if TEST
+            usageScanner?.Invoke(folder)??
+#endif
+            ScanUsage(folder);
+        try{
+            var bytes=await scan;
+            if(request==usageRequest&&!IsDisposed&&!rendererExited)
+                Reply(new{action="usage",bytes,limits=GetLimits()});
+        }finally{if(ReferenceEquals(usageScan,scan))usageScan=null;}
     }
     void TrimVersions(string versions){
         var limits=GetLimits();

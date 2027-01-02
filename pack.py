@@ -190,6 +190,8 @@ import patch5111_render
 patch5111_render.apply()
 import patch5111nudge
 patch5111nudge.apply()
+import patch5112performance
+patch5112performance.apply()
 with zipfile.ZipFile('site.zip','w',8) as z:
  for d in ['web','build']:
   for f in P(d).rglob('*'):

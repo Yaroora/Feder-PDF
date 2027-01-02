@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const src=fs.readFileSync(new URL('../../../web/feder.js',import.meta.url),'utf8');
+const a=src.indexOf('let pickedSyncFrame=0'),b=src.indexOf("for(const type of ['scalechanging'",a);
+assert(a>=0&&b>a);
+const callbacks=new Map(),calls=[];let next=0;
+const c={picked:{id:1},requestAnimationFrame:f=>{callbacks.set(++next,f);return next},syncPicked:()=>calls.push(c.picked.id)};
+vm.createContext(c);vm.runInContext(src.slice(a,b),c);
+for(let i=0;i<100;i++)c.schedulePickedSync();assert.equal(callbacks.size,1);for(const [id,cb] of [...callbacks]){callbacks.delete(id);cb()};assert.deepEqual(calls,[1]);
+c.schedulePickedSync();c.picked=null;for(const [id,cb] of [...callbacks]){callbacks.delete(id);cb()};assert.deepEqual(calls,[1]);
+c.picked={id:2};c.schedulePickedSync();c.picked={id:3};for(let i=0;i<100;i++)c.schedulePickedSync();assert.equal(callbacks.size,1);for(const [id,cb] of [...callbacks]){callbacks.delete(id);cb()};assert.deepEqual(calls,[1,3]);
+c.picked=null;c.schedulePickedSync();assert.equal(callbacks.size,0);
+console.log('PASS 4 selected-box scheduling cases; 100 synchronous state notifications -> 1 actual refresh');

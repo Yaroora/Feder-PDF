@@ -100,7 +100,9 @@ partial class Desk {
     void SetUpdateUi(UpdateUi next){
         updateUi=next;
         if(IsDisposed||exiting)return;
-        foreach(var t in tabs.ToArray())PublishUpdateUi(t);
+        // Hidden tabs receive the current authoritative snapshot on activation.
+        // Avoid waking every renderer for each download percentage.
+        if(active!=null)PublishUpdateUi(active);
     }
     internal void PublishUpdateUi(FederWindow t,bool authoritative=false){
         if(IsDisposed||exiting||!tabs.Contains(t)||!t.Started)return;

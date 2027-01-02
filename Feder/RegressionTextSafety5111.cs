@@ -55,14 +55,20 @@ partial class Desk {
   await Type("A longer line, measure it on its own page.");
   await t.Run("window.safetyDetached=document.activeElement.closest('.freeTextEditor').federEditor;document.getElementById('mouse').click()");
   await Need("!safetyDetached.isInEditMode()&&safetyDetached.pageIndex===0","page-one field committed");
-  await t.Run("safetyV.currentPageNumber=2;safetyV.scrollPageIntoView({pageNumber:2});safetyV.update()");
-  await Need("safetyV.currentPageNumber===2&&safetyUi().getLayer(1)?.div?.isConnected","page two active");
+  await t.Run("safetyV.currentScale=Math.max(1.25,safetyV.currentScale);safetyV.currentPageNumber=2;safetyV.scrollPageIntoView({pageNumber:2});safetyV.update()");
+  await Need("safetyV.currentPageNumber===2&&safetyUi().getLayer(1)?.div?.isConnected&&safetyV.getPageView(1).renderingState===3&&!safetyV._getVisiblePages().ids.has(1)","page two active");
+  // Simulate actual eviction deterministically: background prefetch must not
+  // reattach the deliberately evicted offscreen layer before the assertions.
+  // The production renderer is restored even if an assertion fails.
+  await t.Run("window.safetyQueue=safetyV.renderingQueue;window.safetyOriginalRender=safetyQueue.renderView;safetyQueue.renderView=function(view){if(view===safetyV.getPageView(0))return true;return safetyOriginalRender.call(this,view)}");
+  try{
   await t.Run("window.safetyDims=[safetyDetached.width,safetyDetached.height];window.safetyOther=safetyUi().getLayer(1).div;window.safetyOtherHidden=safetyOther.hidden;safetyV.getPageView(0).reset()");
   await Need("!safetyUi().getLayer(0)&&!safetyDetached.div.isConnected","page one's editor layer evicted");
   Log(await t.Run("(()=>{try{safetyDetached.federSetWidth(105);federModified();return JSON.stringify({parent:safetyDetached.parent?.pageIndex,wrong:safetyOther.contains(safetyDetached.div),hidden:safetyOther.hidden,expectedHidden:safetyOtherHidden,dimensions:[safetyDetached.width,safetyDetached.height],old:safetyDims,layer0:!!safetyUi().getLayer(0),connected:safetyDetached.div.isConnected,pending:safetyUi().federUnmeasuredTextPages(),empty:safetyDetached.isEmpty(),id:safetyDetached.id})}catch(e){return String(e.stack)}})()"));
   await Need("!safetyOther.contains(safetyDetached.div)&&safetyOther.hidden===safetyOtherHidden&&safetyDetached.width===safetyDims[0]&&safetyDetached.height===safetyDims[1]&&safetyUi().federUnmeasuredTextPages().includes(1)","off-page width change never mounts/measures on page two");
   await t.Run("void federSave()");
   await Need("federDirty(false)&&!federBusy()&&document.querySelector('#notice')?.textContent.includes('Textfeldabmessungen')","save refuses stale geometry rather than writing a clipped field");
+  }finally{await t.Run("if(window.safetyOriginalRender){safetyQueue.renderView=safetyOriginalRender;safetyOriginalRender=null}");}
   await t.Run("safetyV.currentPageNumber=1;safetyV.scrollPageIntoView({pageNumber:1});safetyV.update()");
   await Need("safetyUi().getLayer(0)?.div?.contains(safetyDetached.div)&&safetyUi().federUnmeasuredTextPages().length===0&&safetyDetached.serialize(true).federWidth===105","own page restores and remeasures pending width",12000);
   await t.Run("void federSave()");

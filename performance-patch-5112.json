@@ -1,0 +1,42 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (!noScroll) {\n      this.#refreshLocation();\n      let page = this._currentPageNumber,\n        dest;\n      if (this._location && !(this.isInPresentationMode || this.isChangingPresentationMode)) {\n        page = this._location.pageNumber;\n        dest = [null, {\n          name: \"XYZ\"\n        }, this._location.left, this._location.top, null];\n      }\n      this.scrollPageIntoView({\n        pageNumber: page,\n        destArray: dest,\n        allowNegativeOffset: true\n      });\n      let dx = pan?.[0] ?? 0,\n        dy = pan?.[1] ?? 0;\n      if (Array.isArray(origin)) {\n        const scaleDiff = newScale / previousScale - 1;\n        const [top, left] = this.containerTopLeft;\n        dx -= (origin[0] - left) * scaleDiff;\n        dy -= (origin[1] - top) * scaleDiff;\n      }\n      if (dx || dy) {\n        this.panBy(dx, dy);\n      }\n      federZoomPage?.();\n    }",
+    "new": "    if (!noScroll) {\n      // An exact Feder anchor already computes the final scroll position.\n      // Do not first scroll to the old PDF.js location and force another layout.\n      if (federZoomPage?.() === true) {\n        this.#panPosition[0] = NaN;\n        this.#panPosition[1] = NaN;\n        this.#staleLocation = true;\n      } else {\n        this.#refreshLocation();\n        let page = this._currentPageNumber,\n          dest;\n        if (this._location && !(this.isInPresentationMode || this.isChangingPresentationMode)) {\n          page = this._location.pageNumber;\n          dest = [null, {\n            name: \"XYZ\"\n          }, this._location.left, this._location.top, null];\n        }\n        this.scrollPageIntoView({\n          pageNumber: page,\n          destArray: dest,\n          allowNegativeOffset: true\n        });\n        let dx = pan?.[0] ?? 0,\n          dy = pan?.[1] ?? 0;\n        if (Array.isArray(origin)) {\n          const scaleDiff = newScale / previousScale - 1;\n          const [top, left] = this.containerTopLeft;\n          dx -= (origin[0] - left) * scaleDiff;\n          dy -= (origin[1] - top) * scaleDiff;\n        }\n        if (dx || dy) {\n          this.panBy(dx, dy);\n        }\n      }\n    }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (this.isThumbnailViewEnabled && this.#pdfThumbnailViewer?.forceRendering()) {",
+    "new": "    // During interactive zoom, spend raster work only on visible pages.\n    // The scale-settle refresh restarts normal prefetch and thumbnails.\n    if (this.#pdfViewer.isScaleUpdatePending && !this.printing) {\n      return;\n    }\n    if (this.isThumbnailViewEnabled && this.#pdfThumbnailViewer?.forceRendering()) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  getHighestPriority(visible, views, scrolledDown, preRenderExtra = false, ignoreDetailViews = false) {",
+    "new": "  getHighestPriority(visible, views, scrolledDown, preRenderExtra = false, ignoreDetailViews = false, visibleOnly = false) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    const firstId = visible.first.id,\n      lastId = visible.last.id;",
+    "new": "    if (visibleOnly) {\n      return null;\n    }\n    const firstId = visible.first.id,\n      lastId = visible.last.id;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  forceRendering(currentlyVisiblePages) {\n    const visiblePages = currentlyVisiblePages || this._getVisiblePages();",
+    "new": "  get isScaleUpdatePending() {\n    return this.#scaleTimeoutId !== null;\n  }\n  forceRendering(currentlyVisiblePages) {\n    const visiblePages = currentlyVisiblePages || this._getVisiblePages();"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    const pageView = this.renderingQueue.getHighestPriority(visiblePages, this._pages, scrollAhead, preRenderExtra, ignoreDetailViews);",
+    "new": "    const visibleOnly = this.isScaleUpdatePending && !this.renderingQueue.printing;\n    const pageView = this.renderingQueue.getHighestPriority(visiblePages, this._pages, scrollAhead, preRenderExtra, ignoreDetailViews, visibleOnly);"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (pageView) {\n      this.#ensurePdfPageLoaded(pageView).then(() => {\n        this.renderingQueue.renderView(pageView);\n      });\n      return true;\n    }\n    return false;\n  }\n  get hasEqualPageSizes()",
+    "new": "    if (pageView) {\n      const pdfDocument = this.pdfDocument;\n      this.#ensurePdfPageLoaded(pageView).then(() => {\n        // A page load may finish after a new zoom or a document replacement.\n        if (pdfDocument !== this.pdfDocument) {\n          return;\n        }\n        if (this.isScaleUpdatePending && !this.renderingQueue.printing &&\n            !this._getVisiblePages().ids.has(pageView.id)) {\n          return;\n        }\n        this.renderingQueue.renderView(pageView);\n      });\n      return true;\n    }\n    return false;\n  }\n  get hasEqualPageSizes()"
+  },
+  {
+    "new": "      if (this.federWheelZoom) this.federWheelZoom(ticks, origin); else this.updateZoom(ticks, null, origin);",
+    "old": "      this.updateZoom(ticks, null, origin);",
+    "file": "web/viewer.mjs"
+  }
+]
