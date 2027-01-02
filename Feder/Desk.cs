@@ -367,7 +367,11 @@ internal sealed partial class Desk:Form {
     }
     FormWindowState lastNonMinimized=FormWindowState.Normal;
     static Rectangle CenteredNormalBounds(Rectangle area,Size desired,Size minimum){
-        int w=Math.Max(minimum.Width,Math.Min(desired.Width,area.Width)),h=Math.Max(minimum.Height,Math.Min(desired.Height,area.Height));
+        // On a small monitor a normal window must still be visibly distinct
+        // from its maximized state. Keep a modest inner margin when there is
+        // room, without shrinking below the application's normal minimum size.
+        const int margin=16;
+        int w=Math.Max(minimum.Width,Math.Min(desired.Width,area.Width-2*margin)),h=Math.Max(minimum.Height,Math.Min(desired.Height,area.Height-2*margin));
         return new Rectangle(area.Left+Math.Max(0,(area.Width-w)/2),area.Top+Math.Max(0,(area.Height-h)/2),w,h);
     }
     static Rectangle RelativeMaximizeBounds(Rectangle monitor,Rectangle area){area.Offset(-monitor.Left,-monitor.Top);return area;}

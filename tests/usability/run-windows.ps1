@@ -43,6 +43,7 @@ $cases=@(
  @{Task='focus5109';File='blank.pdf';Summary='FOCUS TOTAL'},
  @{Task='wheel5112';File='blank.pdf';Summary='WHEEL TOTAL'}
 )
+$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=22;focus5109=11;wheel5112=11}
 $results=@()
 foreach($case in $cases){
  $name=$case.Task; $folder=if($case.Folder){$case.Folder}else{"qa-$name"}; $q=Join-Path $root $folder
@@ -60,9 +61,11 @@ foreach($case in $cases){
  Write-Host $body
  # Exit status alone is not proof: TEST catches exceptions. Require summary,
  # no explicit failure, and actual zero final JS errors.
- $match=[regex]::Match($body,[regex]::Escape($case.Summary)+'\s+(\d+) pass 0 fail')
- $n=if($match.Success){[int]$match.Groups[1].Value}else{0}
- $ok=!$timedOut -and $p.ExitCode -eq 0 -and $n -gt 0 -and $body -notmatch '(?m)^FAIL\b' -and $body.TrimEnd().EndsWith('[]')
+ $matches=[regex]::Matches($body,'(?m)^'+[regex]::Escape($case.Summary)+'\s+(\d+) pass 0 fail(?:; errors=\[\])?\r?$')
+ $n=if($matches.Count -eq 1){[int]$matches[0].Groups[1].Value}else{0}
+ $lines=@($body -split '\r?\n' | Where-Object {$_.Trim().Length -gt 0})
+ $countOk=$n -gt 0 -and (!$expected.ContainsKey($name) -or $n -eq $expected[$name])
+ $ok=!$timedOut -and $p.ExitCode -eq 0 -and $countOk -and $body -notmatch '(?m)^(?:FAIL\b|System\.\w+Exception\b|Unhandled exception\b|\s+at\s)' -and $lines.Count -gt 0 -and $lines[-1].Trim() -eq '[]'
  $results+= [pscustomobject]@{Task=$name;Passed=$ok;Assertions=$n;Timeout=$timedOut}
  $results|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'summary.json') -Encoding utf8
  Write-Host "$name passed=$ok assertions=$n timedOut=$timedOut"

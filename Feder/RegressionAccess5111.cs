@@ -20,11 +20,15 @@ partial class Desk {
         async Task Need(string js,string label,int timeout=5000){
             var end=Environment.TickCount64+timeout;
             do{if(await t.Run("Boolean("+js+")")=="true"){Log("PASS ACCESS "+label);pass++;return;}await Task.Delay(40);}while(Environment.TickCount64<end);
-            throw new Exception("FAIL ACCESS "+label+" "+await t.Run("JSON.stringify({focus:document.activeElement?.outerHTML?.slice(0,250),mode:PDFViewerApplication.pdfViewer.annotationEditorMode,hidden:document.getElementById('tools').hidden,errors:window.errors})"));
+            throw new Exception("FAIL ACCESS "+label+" "+await t.Run("JSON.stringify({focus:document.activeElement?.outerHTML?.slice(0,250),mode:PDFViewerApplication.pdfViewer.annotationEditorMode,hidden:document.getElementById('tools').hidden,documentFocused:document.hasFocus(),keys:window.aKeyTrace,clicks:window.aPaletteClicks,errors:window.errors})"));
         }
-        async Task Key(string key,string code,int vk,bool shift=false){
-            foreach(var type in new[]{"rawKeyDown","keyUp"})
-                await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",JsonSerializer.Serialize(new{type,key,code,windowsVirtualKeyCode=vk,modifiers=shift?8:0}));
+        async Task Key(string key,string code,int vk,bool shift=false,bool repeat=false){
+            await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",JsonSerializer.Serialize(new{type="rawKeyDown",key,code,windowsVirtualKeyCode=vk,modifiers=shift?8:0}));
+            if(repeat){
+                await Task.Delay(80);
+                await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",JsonSerializer.Serialize(new{type="rawKeyDown",key,code,windowsVirtualKeyCode=vk,modifiers=shift?8:0,autoRepeat=true}));
+            }
+            await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",JsonSerializer.Serialize(new{type="keyUp",key,code,windowsVirtualKeyCode=vk,modifiers=shift?8:0}));
             await Task.Delay(70);
         }
         async Task Click(string sel){
@@ -32,9 +36,10 @@ partial class Desk {
             foreach(var type in new[]{"mousePressed","mouseReleased"})await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type,x=xy[0],y=xy[1],button="left",buttons=type=="mousePressed"?1:0,clickCount=1}));
             await Task.Delay(100);
         }
-        await t.Run("document.getElementById('mouse').click();document.getElementById('palette').focus()");
-        await Key("Enter","Enter",13);
+        await t.Run("document.getElementById('mouse').click();window.aKeyTrace=[];window.aPaletteClicks=0;window.aRadioClicks=0;window.addEventListener('click',e=>{if(e.target.closest?.('#swatches button'))aRadioClicks++},true);window.addEventListener('keydown',e=>aKeyTrace.push({key:e.key,trusted:e.isTrusted,defaultPrevented:e.defaultPrevented}),true);document.getElementById('palette').addEventListener('click',()=>aPaletteClicks++);document.getElementById('palette').focus()");
+        await Key("Enter","Enter",13,repeat:true);
         await Need("!document.getElementById('tools').hidden&&PDFViewerApplication.pdfViewer.annotationEditorMode===15","native Enter opens pen palette");
+        await Need("aPaletteClicks===1&&aRadioClicks===0","native Enter repeat and keyup cannot activate toolbar twice or activate new swatch");
         await Need("document.activeElement===document.querySelector('#swatches button.picked')","keyboard open focuses selected color");
         await Need("document.getElementById('palette').getAttribute('aria-expanded')==='true'&&document.getElementById('palette').getAttribute('aria-controls')==='tools'&&document.getElementById('tools').getAttribute('aria-labelledby')==='toolsHeading'","popup accessible control and label");
         await Need("document.querySelectorAll('#swatches [role=radio][aria-label]').length===16&&document.querySelectorAll('#swatches [aria-checked=true][tabindex=\"0\"]').length===1&&document.querySelectorAll('#swatches [tabindex=\"-1\"]').length===15","radio labels and one tab stop");
@@ -56,7 +61,9 @@ partial class Desk {
         await Need("document.getElementById('weight').value===aWeight","thickness committed and retained");
         await Key("Escape","Escape",27);
         await Need("document.getElementById('tools').hidden&&document.activeElement.id==='palette'&&PDFViewerApplication.pdfViewer.annotationEditorMode===15","Escape closes popup without resetting pen mode");
-        await Key("Enter","Enter",13);await Key("Tab","Tab",9,true);
+        await t.Run("window.aBeforeClicks=aPaletteClicks");await Key(" ","Space",32);
+        await Need("!document.getElementById('tools').hidden&&document.activeElement===document.querySelector('#swatches button.picked')&&aPaletteClicks===aBeforeClicks+1","native Space opens toolbar exactly once with selected focus");
+        await Key("Tab","Tab",9,true);
         await Need("document.getElementById('tools').hidden&&document.activeElement.id==='palette'","Shift+Tab exits toward opener");
         await Click("#palette");await Click("#swatches button:nth-child(6)");
         await Need("!document.getElementById('tools').hidden&&document.querySelector('#swatches button:nth-child(6)').getAttribute('aria-checked')==='true'","native pointer color selection still works");

@@ -1,6 +1,21 @@
 const FEDER_VERSION='5.11.1'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
+// The custom toolbar must activate on real keyboard events before PDF/document
+// handlers see them. A keyup may arrive on a popover after focus has moved.
+let fedActivationKey=null
+window.addEventListener('keydown',e=>{
+ const b=e.target.closest?.('#fed button')
+ if(!b||document.activeElement!==b||b.disabled||e.defaultPrevented||e.isComposing||
+    e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!['Enter',' '].includes(e.key)||document.querySelector('dialog[open]'))return
+ e.preventDefault();e.stopImmediatePropagation()
+ if(!e.repeat){fedActivationKey=e.key;b.click()}
+},true)
+window.addEventListener('keyup',e=>{
+ if(e.key!==fedActivationKey)return
+ fedActivationKey=null;e.preventDefault();e.stopImmediatePropagation()
+},true)
+window.addEventListener('blur',()=>fedActivationKey=null)
 window.addEventListener('keydown',e=>{
  if(typing(e.target)){
   if(e.ctrlKey&&['s','p'].includes(e.key.toLowerCase())||e.key==='Escape'||e.key==='Enter'&&e.target.tagName==='INPUT')return

@@ -40,7 +40,7 @@ jobs:
       - name: Source regression checks
         shell: pwsh
         run: |
-          foreach($p in @('text-shape-gating.test.mjs','selection-paste-placement-5111.mjs','host-batch-model.mjs','test-history-token.cjs','test-mode-intent-5111.cjs')) {
+          foreach($p in @('text-shape-gating.test.mjs','selection-paste-placement-5111.mjs','host-batch-model.mjs','test-history-token.cjs','test-mode-intent-5111.cjs','test-access-key.cjs')) {
             node "tests/usability/$p"
             if($LASTEXITCODE){throw "Source regression failed: $p"}
           }
