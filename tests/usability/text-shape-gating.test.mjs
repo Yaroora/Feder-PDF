@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {inflateRawSync} from 'node:zlib';
-const js=fs.readFileSync(new URL('../../web/feder.js',import.meta.url),'utf8'),css=fs.readFileSync(new URL('../../web/feder.css',import.meta.url),'utf8');
+const js=fs.readFileSync(new URL('../../web/feder.js',import.meta.url),'utf8').replace(/\r\n/g,'\n'),css=fs.readFileSync(new URL('../../web/feder.css',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const a=js.indexOf('function state(){'),b=js.indexOf('function apply(){',a);assert(a>=0&&b>a);const block=js.slice(a,b);
 function fixture(){const names=new Set(),buttons=new Map(),guide={on:false};const body={contains:n=>names.has(n),toggle:(n,on)=>{if(on)names.add(n);else names.delete(n);return on}};const $=id=>{if(!buttons.has(id)){const attr=new Map();buttons.set(id,{disabled:false,getAttribute:k=>attr.get(k),setAttribute:(k,v)=>attr.set(k,v),querySelector:()=>({style:{}})})}return buttons.get(id)};const c={app:{pdfViewer:{annotationEditorMode:0}},document:{body:{classList:body},getElementById:id=>id==='guide'&&guide.on?{}:null},$,members:[],pendingAreaIntent:0,cutting:false,erase:false,ink:()=>c.app.pdfViewer.annotationEditorMode===15,pens:()=>['#000'],params:{pen:[0]},tool:'pen',lastPaletteColor:null};vm.createContext(c);vm.runInContext(block,c);return{c,names,buttons,guide}}
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS',name)};const placement=f=>f.names.has('federTextPlacement');

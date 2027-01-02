@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const dir=path.dirname(fileURLToPath(import.meta.url));
-const source=fs.readFileSync(path.join(dir,'../../Feder/Desk.cs'),'utf8');
+const source=fs.readFileSync(path.join(dir,'../../Feder/Desk.cs'),'utf8').replace(/\r\n/g,'\n');
 // Mechanically translate only the two small C# branch bodies to JS for
 // callback-order/state tests. This is not C# compilation or WinForms QA.
 function take(a,b){const i=source.indexOf(a),j=source.indexOf(b,i);assert(i>=0&&j>i);return source.slice(i,j).trim()}

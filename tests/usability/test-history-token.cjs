@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict')
-const s=fs.readFileSync('web/feder.js','utf8')
+const s=fs.readFileSync('web/feder.js','utf8').replace(/\r\n/g,'\n')
 const a=s.indexOf('let panelAnchor=null,panelKeyAction=null,pendingHistory=null'),b=s.indexOf('function pop(id,html)',a)
 const c=s.indexOf('function historyPanel(list,request){'),d=s.indexOf(" pop('history'",c)
 assert(a>=0&&b>a&&c>b&&d>c)

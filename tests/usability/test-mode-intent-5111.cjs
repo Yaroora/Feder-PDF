@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const s=fs.readFileSync('web/feder.js','utf8');
+const s=fs.readFileSync('web/feder.js','utf8').replace(/\r\n/g,'\n');
 const take=(a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert(i>=0&&j>i,a);return s.slice(i,j)};
 const methods=take('function invalidateModeIntent(){','bar.addEventListener(\'click\',e=>{')+take('async function sessionLayer(index,','function groupStart(e){')+take('async function startPenErase(e,page){','for(const type of [\'pointermove\',\'pointerup\',\'pointercancel\'])window.addEventListener(type,e=>{');
 let pass=0;const good=name=>{pass++;console.log('PASS '+name)};

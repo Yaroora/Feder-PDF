@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
-const source=fs.readFileSync(new URL('../../web/feder.js',import.meta.url),'utf8');
+const source=fs.readFileSync(new URL('../../web/feder.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const valid=source.slice(source.indexOf('function validSelectionRect('),source.indexOf('function remapData('));
 const helper=source.slice(source.indexOf('function pastePlacement('),source.indexOf('function occupiedPasteRects('));
 assert.ok(helper.includes('return fallback'));
