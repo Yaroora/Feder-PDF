@@ -101,6 +101,30 @@ jobs:
           if($LASTEXITCODE){throw 'stage6a source regression failed'}
           node tests/cleanup/save-bytes-lifetime.test.mjs
           if($LASTEXITCODE){throw 'stage6a source regression failed'}
+          node tests/cleanup/mixed-stamp-paste.test.mjs
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/cleanup/failed-batch-attach.test.mjs
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/cleanup/test-pending-image-5112.cjs baseline-pdf.mjs build/pdf.mjs web/feder.js
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/cleanup/test-stamp-bitmap-5112.cjs baseline-pdf.mjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/cleanup/test-stamp-dimensions-5112.cjs baseline-pdf.mjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/cleanup/test-stamp-decode-owner-5112.cjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/cleanup/test-print-owner-5112.cjs baseline-viewer.mjs web/viewer.mjs
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/performance/view-owner.test.cjs site.zip site.zip --reverse-view-owner
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/usability/test-error-locale-prefix-5112.mjs
+          if($LASTEXITCODE){throw 'stage6b source regression failed'}
+          node tests/cleanup/password-owner.test.mjs
+          if($LASTEXITCODE){throw 'password owner source regression failed'}
+          node tests/cleanup/modal-object-clipboard.test.mjs
+          if($LASTEXITCODE){throw 'modal clipboard source regression failed'}
+          node tests/cleanup/test-image-shared-decode-5112.cjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'shared image regression failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
@@ -122,7 +146,7 @@ jobs:
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-critical -OnlyTasks atomicstorage5112,storage5111,storagebounty5113,textshape5111,session5112
       - name: New focused cleanup gates
         shell: pwsh
-        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-stage5 -OnlyTasks imeguard5112,unicodenfd5112,inkunchanged5112,layoutnoop5112,imageidentity5112,backupread5112,crossactivation5112,rotatededge5112,sparebudget5112,historyowner5112,saveerror5112,saveowner5112,historypages5112,restoreowner5112,localelabels5112,sharedusage5112,gesture5112,modalkeys5112,reactivate5112,transportmap5112,searchpriority5112,historyclock5112,savebytes5112,skippref5112,nativepromptaccess5112,dialogsource5112,passwordownerprobe5112
+        run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-stage5 -OnlyTasks imeguard5112,unicodenfd5112,inkunchanged5112,layoutnoop5112,imageidentity5112,backupread5112,crossactivation5112,rotatededge5112,sparebudget5112,historyowner5112,saveerror5112,saveowner5112,historypages5112,restoreowner5112,localelabels5112,sharedusage5112,gesture5112,modalkeys5112,reactivate5112,transportmap5112,searchpriority5112,historyclock5112,savebytes5112,skippref5112,nativepromptaccess5112,dialogsource5112,passwordowner5112,mixedstamp5112,failedattach5112,pendingimage5112,stampbitmap5112,stampdimensions5112,stampdecodeowner5112,printowner5112,viewowner5112,modalclipboard5112,imageshareddecode5112
       - name: Serial native WebView2 regressions
         shell: pwsh
         run: .\tests\usability\run-windows.ps1 -Executable .\dist-test\Feder.exe -RunRoot .\qa-clean-run
@@ -139,6 +163,7 @@ jobs:
             qa-stage5/**/spare-budget-results.json
             qa-stage5/**/transport-map-results.json
             qa-stage5/**/search-priority-results.json
+            qa-stage5/**/view-owner-results.json
             qa-clean-run/**/qa32.log
             qa-clean-run/**/summary.json
             qa-clean-run/**/anchor-results.json

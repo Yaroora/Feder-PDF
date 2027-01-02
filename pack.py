@@ -279,6 +279,26 @@ import patchTransportPageMap
 patchTransportPageMap.apply()
 import patchSearch3Priority
 patchSearch3Priority.apply()
+import patch5112mixedstamp
+patch5112mixedstamp.apply()
+import patch5112failedattach
+patch5112failedattach.apply()
+import patch5112pendingimage
+patch5112pendingimage.apply()
+import patch5112stampbitmap
+patch5112stampbitmap.apply()
+import patch5112stampdimensions
+patch5112stampdimensions.apply()
+import patch5112stampdecodeowner
+patch5112stampdecodeowner.apply()
+import patch5112printowner
+patch5112printowner.apply()
+import patchViewOwner
+patchViewOwner.apply()
+import patch5112passwordowner
+patch5112passwordowner.apply()
+import patch5112imageshared
+patch5112imageshared.apply()
 # Deterministic entry order, timestamps and permissions; never overwrite the
 # last valid bundle with a partial ZIP if compression or validation fails.
 notices={'LICENSE':'LICENSE-PDFJS.txt','LICENSE-Feder-MIT.txt':'LICENSE',

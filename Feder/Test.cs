@@ -187,6 +187,16 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="savebytes5112"){await TestSaveBytes5112();
    }else if(task=="passwordownerprobe5112"){await TestPasswordOwner5112(true);
    }else if(task=="passwordowner5112"){await TestPasswordOwner5112();
+   }else if(task=="mixedstamp5112"){await TestMixedStampPaste5112();
+   }else if(task=="failedattach5112"){await TestFailedBatchAttach5112();
+   }else if(task=="pendingimage5112"){await TestPendingImage5112();
+   }else if(task=="stampbitmap5112"){await TestStampBitmap5112();
+   }else if(task=="stampdimensions5112"){await TestStampDimensions5112();
+   }else if(task=="stampdecodeowner5112"){await TestStampDecodeOwner5112();
+   }else if(task=="printowner5112"){await TestPrintOwner5112();
+   }else if(task=="viewowner5112"){await TestViewOwner5112();
+   }else if(task=="modalclipboard5112"){await TestModalClipboard5112();
+   }else if(task=="imageshareddecode5112"){await TestImageSharedDecode5112();
    }else if(task=="atomicstorage5112"){await TestAtomicStorage5112();
    }else if(task=="fileticket5112"){await TestFileTicket5112();
    }else if(task=="versionprune5112"){await active!.TestVersionPrune5112();

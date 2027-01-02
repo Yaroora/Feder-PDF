@@ -21,7 +21,7 @@ let pass=0
 const check=(label,f)=>{f();console.log('PASS DOC OWNER '+label);pass++}
 const tick=()=>new Promise(r=>setImmediate(r))
 function app(){
- const a={...methods,pdfLoadingTask:null,pdfDocument:null,loadingBar:{percent:0},pdfLinkService:{},passwordPrompt:{setUpdateCallback(){a.passwords++},open(){}},events:[],loaded:[],progressed:[],passwords:0,unblocked:0,localized:0,printed:0,
+ const a={...methods,pdfLoadingTask:null,pdfDocument:null,loadingBar:{percent:0},pdfLinkService:{},passwordPrompt:{setUpdateCallback(){a.passwords++;return true},open(){a.passwordOpens++}},events:[],loaded:[],progressed:[],passwords:0,passwordOpens:0,unblocked:0,localized:0,printed:0,
   async close(){this.pdfLoadingTask=null;this.pdfDocument=null},
   load(doc){this.loaded.push(doc);this.pdfDocument=doc},
   progress(p){this.progressed.push(p)},
@@ -35,12 +35,12 @@ function app(){
 const a=app(),d1={},d2={}
 const first=a.open({data:new Uint8Array([1]),filename:'a.pdf'}),t1=slots.at(-1)
 t1.onProgress({percent:3});t1.onPassword(()=>{},1);t1.resolve(d1);await first
-check('current load progress password and document still handled',()=>{assert.deepEqual(a.loaded,[d1]);assert.deepEqual(a.progressed,[3]);assert.equal(a.passwords,1)})
+check('current load progress password and document still handled',()=>{assert.deepEqual(a.loaded,[d1]);assert.deepEqual(a.progressed,[3]);assert.equal(a.passwords,1);assert.equal(a.passwordOpens,1)})
 const stale=a.open({data:new Uint8Array([2]),filename:'stale.pdf'});await tick();const ts=slots.at(-1)
 const current=a.open({data:new Uint8Array([3]),filename:'current.pdf'});await tick();const tc=slots.at(-1)
 ts.onProgress({percent:99});ts.onPassword(()=>{},1);ts.resolve({});await stale
 tc.resolve(d2);await current
-check('stale success/progress/password never touch replacement',()=>{assert.deepEqual(a.loaded,[d1,d2]);assert.deepEqual(a.progressed,[3]);assert.equal(a.passwords,1)})
+check('stale success/progress/password never touch replacement',()=>{assert.deepEqual(a.loaded,[d1,d2]);assert.deepEqual(a.progressed,[3]);assert.equal(a.passwords,1);assert.equal(a.passwordOpens,1)})
 const pre=app(),op=pre.open({data:new Uint8Array([1])}),p=slots.at(-1);pre.pdfLoadingTask={};p.reject(Error('old'));await op
 check('already stale task rejection not localized/reported',()=>{assert.equal(pre.localized,0);assert.equal(pre.events.length,0)})
 const b=app(),loc=deferred(),began=deferred()

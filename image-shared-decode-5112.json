@@ -1,0 +1,27 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "class ImageManager {\n  #baseId = getUuid();\n  #id = 0;\n  #cache = null;",
+    "new": "class ImageManager {\n  #baseId = getUuid();\n  #id = 0;\n  #cache = null;\n  #pendingRequests = null;"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  async #get(key, rawData) {\n    this.#cache ||= new Map();\n    let data = this.#cache.get(key);\n    if (data === null) {\n      return null;\n    }\n    if (data?.bitmap) {\n      data.refCounter += 1;\n      return data;\n    }\n    try {",
+    "new": "  async #get(key, rawData) {\n    this.#cache ||= new Map();\n    const pending = this.#pendingRequests?.get(key);\n    if (pending) {\n      // Reserve a reference for each waiter before any consumer can remove\n      // the shared bitmap. A decode may have finished before its cleanup runs.\n      pending.refs += 1;\n      if (pending.data?.bitmap) {\n        pending.data.refCounter += 1;\n      }\n      return pending.promise;\n    }\n    let data = this.#cache.get(key);\n    if (data === null) {\n      return null;\n    }\n    if (data?.bitmap) {\n      data.refCounter += 1;\n      return data;\n    }\n    const request = {refs: 1, data: null, promise: null};\n    request.promise = Promise.resolve().then(() => this.#decode(key, rawData, data, request)).finally(() => {\n      if (this.#pendingRequests.get(key) === request) {\n        this.#pendingRequests.delete(key);\n      }\n    });\n    (this.#pendingRequests ||= new Map()).set(key, request);\n    return request.promise;\n  }\n  async #decode(key, rawData, data, request) {\n    try {"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "          imageElement.onload = () => {\n            data.bitmap = imageElement;\n            data.isSvg = true;\n            resolve();\n          };",
+    "new": "          imageElement.onload = () => resolve(imageElement);"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "        fileReader.readAsDataURL(image);\n        await imagePromise;\n      } else {\n        data.bitmap = await createImageBitmap(image);\n      }\n      data.refCounter = 1;",
+    "new": "        fileReader.readAsDataURL(image);\n        data.bitmap = await imagePromise;\n        data.isSvg = true;\n      } else {\n        data.bitmap = await createImageBitmap(image);\n      }\n      // Publish bitmap and all reserved owners in the same completion turn.\n      data.refCounter = request.refs;\n      request.data = data;"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    if (data.blobPromise) {\n      const {\n        blobPromise\n      } = data;\n      delete data.blobPromise;\n      return this.getFromBlob(data.id, blobPromise);\n    }",
+    "new": "    if (data.blobPromise) {\n      const {\n        blobPromise\n      } = data;\n      // Several restored editors may await the same imported canvas blob.\n      // Keep it available until the coalesced decode has actually acquired it.\n      const result = await this.getFromBlob(data.id, blobPromise);\n      if (result?.bitmap && data.blobPromise === blobPromise) {\n        delete data.blobPromise;\n      }\n      return result;\n    }"
+  }
+]

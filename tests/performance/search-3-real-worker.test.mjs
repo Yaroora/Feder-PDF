@@ -36,7 +36,7 @@ async function runtime(zip,dir){
 async function withDoc(r,data,f){const task=r.m.getDocument({data:new Uint8Array(data),disableFontFace:true,standardFontDataUrl:path.join(r.dir,'web','standard_fonts').split(path.sep).join('/')+'/',cMapUrl:path.join(r.dir,'web','cmaps').split(path.sep).join('/')+'/',cMapPacked:true});try{return await f(await task.promise)}finally{await task.destroy()}}
 function controller(r,doc,start){
  const events=[],listeners=new Map(),completed=[],calls=[],pages=new Map();const originalGet=doc.getPage.bind(doc);let started=performance.now();
- let linkDoc=doc;const link={page:start,get pagesCount(){return linkDoc?.numPages??0},isPageVisible:()=>true,isPageCached:()=>true};
+ let linkDoc=doc;const link={page:start,get pagesCount(){return linkDoc?.pagesMapper.pagesNumber??0},isPageVisible:()=>true,isPageCached:()=>true};
  const bus={on(n,f){const a=listeners.get(n)||[];a.push(f);listeners.set(n,a)},dispatch(n,d){events.push({n,state:d?.state,count:d?.matchesCount?{...d.matchesCount}:null,page:fc?.selected.pageIdx,match:fc?.selected.matchIdx,done:completed.length,elapsed:performance.now()-started});for(const f of listeners.get(n)||[])f(d)}};
  const fc=new r.FindController({linkService:link,eventBus:bus,delay:0});fc.setDocument(doc);
  // Preserve real page proxy and worker text operations; just count requests,
@@ -102,15 +102,15 @@ try{
    release();await wait(()=>f.indexed()&&f.completed.length===1001,'new generation complete and obsolete worker settled');
    assert.equal(f.snapshot().total,4);assert.equal(f.snapshot().matches[0].length,2);assert.equal(f.snapshot().matches[100].length,1);assert.equal(f.snapshot().matches[998].length,1);assert.equal(f.snapshot().matches[899].length,0);
    const completed=f.completed.length;
-   const before=await Promise.all(Array.from({length:doc.numPages},(_,i)=>doc.getPage(i+1)));
+   const before=await Promise.all(Array.from({length:m.pagesNumber},(_,i)=>doc.getPage(i+1)));
    const applyCurrent=old=>{const current=[];for(let n=1;n<=m.pagesNumber;n++){const prev=m.getPrevPageNumber(n);let page;if(prev<0)page=old[-prev-1].clone(n-1);else{page=old[prev-1];page.pageNumber=n}current.push(page)}return current};
    m.copyPages(Uint32Array.of(1));f.bus.dispatch('pagesedited',{type:'copy',pagesMapper:m});
    m.pastePages(0);const pasted=applyCurrent(before);f.bus.dispatch('pagesedited',{type:'paste',pagesMapper:m});
-   await wait(f.indexed,'pasted mapping indexed');assert.equal(f.snapshot().total,6);assert.equal(f.snapshot().matches[0].length,2);assert.equal(f.snapshot().matches[1].length,2);assert.equal(f.completed.length,completed);
+   await wait(f.indexed,'pasted mapping indexed');assert.equal(f.snapshot().matches.length,1001);assert.equal(f.snapshot().total,6);assert.equal(f.snapshot().matches[0].length,2);assert.equal(f.snapshot().matches[1].length,2);assert.equal(f.completed.length,completed);
    m.deletePages([1]);applyCurrent(pasted);f.bus.dispatch('pagesedited',{type:'delete',pagesMapper:m});
-   await wait(f.indexed,'deleted mapping indexed');assert.equal(f.snapshot().total,4);assert.equal(f.completed.length,completed);
+   await wait(f.indexed,'deleted mapping indexed');assert.equal(f.snapshot().matches.length,1000);assert.equal(f.snapshot().total,4);assert.equal(f.completed.length,completed);
    m.cancelDelete();for(let i=0;i<pasted.length;i++)pasted[i].pageNumber=i+1;f.bus.dispatch('pagesedited',{type:'cancelDelete',pagesMapper:m});
-   await wait(f.indexed,'undo mapping indexed');assert.equal(f.snapshot().total,6);assert.equal(f.completed.length,completed);assert.equal(b.errors.length,0);
+   await wait(f.indexed,'undo mapping indexed');assert.equal(f.snapshot().matches.length,1001);assert.equal(f.snapshot().total,6);assert.equal(f.completed.length,completed);assert.equal(b.errors.length,0);
    console.log('REAL SEARCH WORKER held old physical900 response ignored; new page999 selected; paste/delete/undo matches 4->6->4->6, no extra text retrieval',completed);
    // Actually serialize the structural mapping with the production worker and
    // reopen its bytes in a new PDFDocumentProxy. Numeric physical IDs are now

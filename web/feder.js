@@ -348,7 +348,7 @@ const ink=()=>app.pdfViewer?.annotationEditorMode===15,marker=()=>app.pdfViewer?
 let lastSaved=0,autoDue=0,composingText=false
 function autoSaveBlocked(){
  return !!(restorePending||active||cutting||objectDrag||batchBusy||multiDrag||textMove||textWidthDrag||textGesture||
-   straight||moveGuide||ctrlPress||marquee||draft||eraserSession||rubId!==null||busy||composingText||document.querySelector('dialog[open]')||
+   straight||moveGuide||ctrlPress||marquee||draft||eraserSession||rubId!==null||busy||composingText||document.querySelector('dialog[open]')||ui()?.federHasPendingImage||
    focusEditor?.isInEditMode()&&focusEditor.isEmpty()&&(
     !!focusEditor.annotationElementId||app.pdfDocument?.annotationStorage.has(focusEditor.id)||
     app.pdfThumbnailViewer?.hasStructuralChanges()))
@@ -458,6 +458,7 @@ $('open').onclick=()=>send('open')
 app.eventBus.on('documenterror',e=>{loading(false);if(saveErrorOwner&&saveErrorOwner!==app.pdfDocument)clearSaveError(saveErrorOwner,false);tell(e.message);document.body.classList.add('start');send('reset')})
 app.eventBus.on('pagesinit',()=>{document.body.classList.remove('start');state()})
 const original=async(live=false)=>{
+ if(ui()?.federHasPendingImage)throw Error(tr('Das Bild wird noch geladen. Bitte warte kurz.'))
  if(!live)finishEdit()
  const unmeasured=ui()?.federUnmeasuredTextPages?.()||[]
  if(unmeasured.length)throw Error('Textfeldabmessungen noch nicht bereit. Bitte Seite '+unmeasured.join(', ')+' öffnen und erneut speichern. Änderungen bleiben offen.')
@@ -524,6 +525,7 @@ async function save(close=false,copy=false,live=false){
  const sourceDoc=app.pdfDocument
  if(!sourceDoc||restorePending)return
  if(live&&autoSaveBlocked()){schedule();return}
+ if(ui()?.federHasPendingImage){if(!busy&&manualSaveDoc===sourceDoc){manualSave=false;manualSaveDoc=null}tell(tr('Das Bild wird noch geladen. Bitte warte kurz.'));return}
  if(composingText){manualSave=false;manualSaveDoc=null;tell("Bitte die Bearbeitung zuerst abschließen.");return}
  if(batchBusy||multiDrag||textMove||textWidthDrag||objectDrag){tell("Bitte die Bearbeitung zuerst abschließen.");return}
  ownSaveIntents(sourceDoc)
@@ -1295,6 +1297,9 @@ function validSelectionRect(r,allowDegenerate=true){
 function remapData(source,index,f,tx,ty){
  if(![f,tx,ty].every(Number.isFinite)||f<=0||!validSelectionRect(source?.rect))throw Error('Keine gültige Auswahl.')
  const d=structuredClone(source)
+ // Real Stamp copies always carry their serialized local image data URL.
+ // A missing URL must never fall through to the Stamp file chooser.
+ if(d.annotationType===13&&(typeof d.bitmapUrl!=='string'||!/^data:image\//.test(d.bitmapUrl)))throw Error('Keine gültige Auswahl.')
  if(d.annotationType===3){
   // FreeText paintRuns consumes integer offsets and flag bits. A malformed
   // external clipboard run can otherwise yield NaN lengths and silently
@@ -1351,6 +1356,9 @@ async function replaceMany(before,data,index,f,tx,ty){
   if(doc!==app.pdfDocument||manager!==ui())return
   if(!layer?.div?.isConnected||manager.getLayer(index)!==layer)throw Error('Seite gewechselt.')
   for(const d of mapped){
+   // Batch Stamp deserialization must finish decoding before attaching any
+   // member of the compound operation.
+   if(d.annotationType===13)d.federBatch=true
    const ed=await layer.deserialize(d)
    if(ed){ed.isClone=true;ed.federBatch=true;added.push(ed)}
    if(doc!==app.pdfDocument||manager!==ui())return
@@ -1364,7 +1372,10 @@ async function replaceMany(before,data,index,f,tx,ty){
  }catch(err){
   if(doc===app.pdfDocument)tell('Auswahl konnte nicht übernommen werden. '+err.message)
  }finally{
-  for(const ed of added)if(!ed.isAttachedToDOM&&ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}
+  for(const ed of added)if(!ed.isAttachedToDOM){
+   try{ed.federDiscardDetached?.()}catch{}
+   if(ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}
+  }
   batchBusy--
  }
 }
@@ -1431,7 +1442,7 @@ function occupiedPasteRects(index){
 }
 const clipboardType='application/x-feder-pdf'
 for(const type of ['copy','cut'])window.addEventListener(type,e=>{
- if(typing(e.target)||!app.pdfDocument||cutting||!e.clipboardData)return
+ if(typing(e.target)||!app.pdfDocument||cutting||!e.clipboardData||document.querySelector('dialog[open]'))return
  const list=selectedItems()
  if(!list.length)return
  stop(e)
@@ -1443,7 +1454,7 @@ for(const type of ['copy','cut'])window.addEventListener(type,e=>{
  }catch(err){tell(err.message)}
 },true)
 window.addEventListener('paste',e=>{
- if(!e.clipboardData||typing(e.target)||cutting||!app.pdfDocument)return
+ if(!e.clipboardData||typing(e.target)||cutting||!app.pdfDocument||document.querySelector('dialog[open]'))return
  const raw=e.clipboardData.getData(clipboardType)
  if(!raw)return
  stop(e)
@@ -2025,7 +2036,7 @@ function spot(){
  if(!l)return null
  return {page:l.pageNumber,left:l.left,top:l.top,rotation:v.pagesRotation,single:v.scrollMode===3,zoom:v.currentScaleValue}
 }
-window.federBusy=()=>!!restorePending||busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove||!!textWidthDrag||composingText
+window.federBusy=()=>!!restorePending||busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove||!!textWidthDrag||composingText||!!ui()?.federHasPendingImage
 window.federTabState=()=>({dirty:window.federDirty(),spot:spot()})
 app.eventBus.on('updateviewarea',()=>{
  clearTimeout(locationTimer)
@@ -3196,6 +3207,7 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
  }
  window.print=()=>{
   if(!app.pdfDocument||!app.pdfViewer.printingAllowed||app.printService||document.querySelector('dialog[open]'))return
+  if(ui()?.federHasPendingImage)return tell(tr('Das Bild wird noch geladen. Bitte warte kurz.'))
   if(cutting||block||window.federBusy()||textGesture||composingText)return tell('Schließe zuerst die Bearbeitung ab.')
   if(ui())mouseMode();else finishEdit()
   dropSnapshot()

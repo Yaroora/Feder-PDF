@@ -1,0 +1,27 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "          width = Math.floor(bitmapWidth * ratio);\n          height = Math.floor(bitmapHeight * ratio);",
+    "new": "          width = Math.max(1, Math.floor(bitmapWidth * ratio));\n          height = Math.max(1, Math.floor(bitmapHeight * ratio));"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "        let dataWidth, dataHeight;\n        if (outputScale.symmetric && bitmap.width < maxDataDimension && bitmap.height < maxDataDimension) {",
+    "new": "        let dataWidth = bitmapWidth, dataHeight = bitmapHeight;\n        if (outputScale.symmetric && bitmap.width < maxDataDimension && bitmap.height < maxDataDimension) {"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "            dataWidth = Math.floor(bitmapWidth * ratio);\n            dataHeight = Math.floor(bitmapHeight * ratio);",
+    "new": "            dataWidth = Math.max(1, Math.floor(bitmapWidth * ratio));\n            dataHeight = Math.max(1, Math.floor(bitmapHeight * ratio));"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  #scaleBitmap(width, height) {\n    const {",
+    "new": "  #scaleBitmap(width, height) {\n    // A zero target makes the ceil-halving loop stick forever at one pixel.\n    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {\n      throw new RangeError(\"Invalid stamp bitmap dimensions.\");\n    }\n    const {"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    if (!canvas || canvas.width === scaledWidth && canvas.height === scaledHeight) {\n      return;\n    }\n    canvas.width = scaledWidth;",
+    "new": "    if (!canvas || !Number.isFinite(scaledWidth) || !Number.isFinite(scaledHeight) ||\n        scaledWidth < 1 || scaledHeight < 1 || canvas.width === scaledWidth && canvas.height === scaledHeight) {\n      return;\n    }\n    canvas.width = scaledWidth;"
+  }
+]

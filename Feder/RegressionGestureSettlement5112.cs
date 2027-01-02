@@ -10,7 +10,7 @@ partial class Desk{
    throw new Exception("FAIL GESTURE "+label+" "+await t.Run("JSON.stringify({mode:giV.annotationEditorMode,busy:federBusy(),capture:window.giCaptures,captureIds:window.giIds&&[...giIds].map(id=>[id,giViewer.hasPointerCapture(id)]),actualContainer:window.giViewer===giV.container,exactOriginal:window.giShape&&giGeo(giShape)===window.giOriginal,exactAfter:window.giShape&&giGeo(giShape)===window.giAfter,preview:document.getElementById('objectBox')?.style.translate,notice:document.querySelector('#notice')?.textContent,errors:window.errors})"));
   }
   async Task Mouse(string type,double[] p,int buttons=0){
-   await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type,x=p[0],y=p[1],button=type=="mouseMoved"?"none":"left",buttons,clickCount=1}));
+   await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type,x=p[0],y=p[1],button=type=="mouseMoved"?(buttons==0?"none":"left"):"left",buttons,force=buttons==0?0:0.5,pointerType="mouse",clickCount=1}));
   }
   async Task Key(string key,string code,int vk,int modifiers=0){
    foreach(var type in new[]{"rawKeyDown","keyUp"})await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",JsonSerializer.Serialize(new{type,key,code,windowsVirtualKeyCode=vk,nativeVirtualKeyCode=vk,modifiers}));
@@ -28,10 +28,44 @@ partial class Desk{
   await Mouse("mousePressed",a,1);await Mouse("mouseMoved",b,1);await Mouse("mouseReleased",b);
   await Need("giInk().length===1&&!!document.getElementById('objectBox')&&!federBusy()","actual circle created and selected");
   await t.Run("window.giShape=giInk()[0];window.giOriginal=giGeo(giShape);giCaptures.length=0");
-  var p=JsonSerializer.Deserialize<double[]>(await t.Run("(()=>{const r=document.getElementById('objectBox').getBoundingClientRect();return [(r.left+r.right)/2,(r.top+r.bottom)/2]})()"))!;
-  var q=new[]{p[0]+30,p[1]+17};
-  await Mouse("mousePressed",p,1);await Mouse("mouseMoved",q,1);
-  await Need("federBusy()&&giGeo(giShape)===giOriginal&&giAttempt()!==null&&!!document.getElementById('objectBox').style.translate","actual shape drag is preview-only and browser capture was acquired on pointerdown");
+  async Task<(double[] origin,double[] last)> BeginPreview(double dx,double dy,string geometry,string label){
+   string preview="federBusy()&&giGeo(giShape)==="+geometry+"&&giAttempt()!==null&&!!document.getElementById('objectBox').style.translate";
+   for(int attempt=0;attempt<4;attempt++){
+    // Focus the actual visible TEST WebView, and drain the preceding mouse
+    // release/capture transition before starting a new held pointer stream.
+    Activate();t.Wake();await Task.Delay(100);
+    await t.Run("giViewer.focus({preventScroll:true})");
+    var start=JsonSerializer.Deserialize<double[]>(await t.Run("(()=>{const r=document.getElementById('objectBox').getBoundingClientRect();return [(r.left+r.right)/2,(r.top+r.bottom)/2]})()"))!;
+    await Mouse("mouseMoved",start,0);await Task.Delay(40);
+    await t.Run("giCaptures.length=0;window.giRetryUndo=giU().federCan(false);window.giRetryRedo=giU().federCan(true)");
+    await Mouse("mousePressed",start,1);await Task.Delay(25);
+    var last=start;
+    // Explicit held-button force and small real samples. Stop as soon as
+    // the product has a measurable preview so we can observe its boundary.
+    for(int i=1;i<=4;i++){
+     last=new[]{start[0]+dx*i/4,start[1]+dy*i/4};
+     await Mouse("mouseMoved",last,1);await Task.Delay(15);
+     if(await t.Run("Boolean("+preview+")")=="true"){
+      await Need(preview,label);return(start,last);
+     }
+     if(await t.Run("!federBusy()")=="true")break;
+    }
+    string untouched="!federBusy()&&giGeo(giShape)==="+geometry+"&&!document.getElementById('objectBox').style.translate&&giAttempt()!==null&&giCaptures.some(e=>e.kind==='lostpointercapture'&&e.trusted&&(e.buttons&1)&&e.id===giAttempt())&&giU().federCan(false)===giRetryUndo&&giU().federCan(true)===giRetryRedo";
+    // A real browser capture loss before the first accepted sample is a
+    // correctly ended zero-motion gesture, not a preview regression. Only
+    // this exact observed state permits a fresh real press; no changed
+    // geometry/history or missing event is silently retried.
+    if(await t.Run("Boolean("+untouched+")")!="true"){
+     await Need(preview,label,1500);
+     return(start,last);
+    }
+    Log("GESTURE EARLY NATIVE LOSS before motion; retry "+(attempt+1)+" "+await t.Run("JSON.stringify({focused:document.hasFocus(),trace:giCaptures})"));
+    await Mouse("mouseReleased",last,0);await Task.Delay(55);
+    if(await t.Run("Boolean(!federBusy()&&giGeo(giShape)==="+geometry+"&&giU().federCan(false)===giRetryUndo&&giU().federCan(true)===giRetryRedo)")!="true")throw new Exception("Early capture loss or subsequent release changed original state");
+   }
+   throw new Exception("All four real preview attempts lost capture before motion; actual controlled motion remains unverified "+await t.Run("JSON.stringify({focused:document.hasFocus(),trace:giCaptures})"));
+  }
+  var (p,q)=await BeginPreview(30,17,"giOriginal","actual shape drag is preview-only and browser capture was acquired on pointerdown");
   await t.Run("window.giPointer=giAttempt()");
   bool hadCapture=await t.Run("giViewer.hasPointerCapture(giPointer)")=="true";
   if(hadCapture){
@@ -53,18 +87,14 @@ partial class Desk{
   await t.Run("giU().redo()");await Need("giGeo(giShape)===giAfter","one Redo restores exact settled paths");
   // Independent actual native perceived release: no synthetic pointercancel
   // or pointerup; the trusted CDP hover with buttons=0 must settle once.
-  p=JsonSerializer.Deserialize<double[]>(await t.Run("(()=>{const r=document.getElementById('objectBox').getBoundingClientRect();return [(r.left+r.right)/2,(r.top+r.bottom)/2]})()"))!;q=new[]{p[0]+19,p[1]+13};
-  await t.Run("giCaptures.length=0");await Mouse("mousePressed",p,1);await Mouse("mouseMoved",q,1);
-  await Need("federBusy()&&giGeo(giShape)===giAfter&&!!document.getElementById('objectBox').style.translate","another actual held shape drag leaves geometry as preview");
+  (p,q)=await BeginPreview(19,13,"giAfter","another actual held shape drag leaves geometry as preview");
   await Mouse("mouseMoved",new[]{q[0]+1,q[1]+1},0);
   await Need("!federBusy()&&giGeo(giShape)!==giAfter","actual observed mouse hover with no buttons settles last preview");
   await t.Run("window.giHoverAfter=giGeo(giShape)");await Mouse("mouseReleased",q);
   await Need("giGeo(giShape)===giHoverAfter&&!federBusy()","late actual pointerup after hover cannot duplicate movement");
   await t.Run("giU().undo()");await Need("giGeo(giShape)===giAfter","one Undo restores exact previous geometry after native hover settlement");
   // A real preview with explicit pointercancel must roll back, not settle.
-  p=JsonSerializer.Deserialize<double[]>(await t.Run("(()=>{const r=document.getElementById('objectBox').getBoundingClientRect();return [(r.left+r.right)/2,(r.top+r.bottom)/2]})()"))!;q=new[]{p[0]+18,p[1]+12};
-  await t.Run("giCaptures.length=0");await Mouse("mousePressed",p,1);await Mouse("mouseMoved",q,1);
-  await Need("federBusy()&&giGeo(giShape)===giAfter&&giAttempt()!==null","second real drag preview ready for explicit cancellation");
+  (p,q)=await BeginPreview(18,12,"giAfter","second real drag preview ready for explicit cancellation");
   await t.Run("giViewer.dispatchEvent(new PointerEvent('pointercancel',{pointerId:giAttempt(),pointerType:'mouse',buttons:0,bubbles:true,cancelable:true}))");
   await Mouse("mouseReleased",q);
   await Need("!federBusy()&&giGeo(giShape)===giAfter","explicit pointercancel rolls preview back, not commit");

@@ -1,0 +1,12 @@
+[
+  {
+    "file": "web/feder.js",
+    "old": "for(const type of ['copy','cut'])window.addEventListener(type,e=>{\n if(typing(e.target)||!app.pdfDocument||cutting||!e.clipboardData)return",
+    "new": "for(const type of ['copy','cut'])window.addEventListener(type,e=>{\n if(typing(e.target)||!app.pdfDocument||cutting||!e.clipboardData||document.querySelector('dialog[open]'))return"
+  },
+  {
+    "file": "web/feder.js",
+    "old": "window.addEventListener('paste',e=>{\n if(!e.clipboardData||typing(e.target)||cutting||!app.pdfDocument)return\n const raw=e.clipboardData.getData(clipboardType)",
+    "new": "window.addEventListener('paste',e=>{\n if(!e.clipboardData||typing(e.target)||cutting||!app.pdfDocument||document.querySelector('dialog[open]'))return\n const raw=e.clipboardData.getData(clipboardType)"
+  }
+]

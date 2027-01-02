@@ -18,6 +18,16 @@ partial class Desk {
               document.getElementById('federUpdateCentre').addEventListener('click',()=>qaCrossClicks++);
               document.getElementById('open').focus();
               """);
+            // Start-Process Hidden on hosted CI may leave the WebView
+            // without real keyboard focus despite a DOM activeElement.
+            // Activate its native control and use a trusted neutral click
+            // (logo, not Open) before the actual viewer-focus assertion.
+            Activate();t.Wake(false);
+            var xy=JsonSerializer.Deserialize<double[]>(await t.Run("(()=>{const r=document.querySelector('#fed strong').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()"))!;
+            foreach(var type in new[]{"mousePressed","mouseReleased"})await t.Core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type,x=xy[0],y=xy[1],button="left",buttons=type=="mousePressed"?1:0,clickCount=1}));
+            if(await t.Run("document.hasFocus()")!="true")await Press("Shift","ShiftLeft",16);
+            await t.Run("document.getElementById('open').focus({preventScroll:true});qaCrossMark('after native activation')");
+            await Need("document.hasFocus()&&document.activeElement.id==='open'","native viewer control actually focused before background update",false);
             SetUpdateUi(new(id,"downloading",false,"Download",cancel:"Cancel",hideLabel:"Hide",percent:20,indicator:"Download"));
             await Need("document.activeElement.id==='open'&&!document.getElementById('federUpdateIndicator').hidden","background progress leaves non-settings viewer control focused");
             // A DOM activeElement can be set before the hosted WebView has

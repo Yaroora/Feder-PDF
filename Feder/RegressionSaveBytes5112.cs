@@ -39,11 +39,11 @@ partial class FederWindow{
   await Wait(async()=>!writing&&await Js("!federBusy()&&!federDirty(false)&&federSaveJobState()===null")&&Hash(large)==initial,"real ordinary ACK completes exact unchanged original and releases job");
   File.AppendAllText("qa32.log","SAVE BYTES METRIC eligible serialized bytes during held native normal commit="+size+" (not process RSS)\n");
   await HandleRequest("reset");desk.Open(structural);
-  await Wait(async()=>current==structural&&baseline==structuralBefore&&await Js("PDFViewerApplication.pdfDocument?.numPages===2&&!PDFViewerApplication.pdfThumbnailViewer.hasStructuralChanges()"),"actual two-page structural fixture loaded");
-  // Use the real PagesMapper, not a fabricated export result. Production
-  // original() detects the altered mapping and uses extractPages/rebase.
-  await Run("window.qaStructuralBefore=PDFViewerApplication.pdfDocument;qaStructuralBefore.pagesMapper.deletePages(new Uint32Array([2]));window.federModified()");
-  Check(await Js("PDFViewerApplication.pdfThumbnailViewer.hasStructuralChanges()&&federDirty(false)"),"actual mapper deletion requests structural save");
+  await Wait(async()=>current==structural&&baseline==structuralBefore&&await Js("PDFViewerApplication.pdfDocument?.numPages===2&&PDFViewerApplication.pdfViewer.pageViewsReady&&PDFViewerApplication.pdfThumbnailViewer.getThumbnail(1)?.checkbox&&!PDFViewerApplication.pdfThumbnailViewer.hasStructuralChanges()"),"actual two-page structural fixture and thumbnail controls loaded");
+  // Use the actual thumbnail selection/delete production route. Direct
+  // PagesMapper mutation bypasses pagesedited and leaves stale page views.
+  await Run("window.qaStructuralBefore=PDFViewerApplication.pdfDocument;PDFViewerApplication.pdfThumbnailViewer.getThumbnail(1).checkbox.click();document.getElementById('viewsManagerStatusActionDelete').click()");
+  await Wait(()=>Js("PDFViewerApplication.pdfThumbnailViewer.hasStructuralChanges()&&PDFViewerApplication.pdfViewer.pagesCount===1&&federDirty(false)"),"actual thumbnail deletion updates page views and requests structural save");
   var holdStructural=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);holdBeforeCommit=()=>holdStructural.Task;
   string? intendedHash=null;
   try{

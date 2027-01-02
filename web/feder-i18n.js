@@ -36,7 +36,15 @@ export function t(value){
  if(s.includes('Zuletzt gespeichert am ')||s.includes('Autospeichern ist aktiviert.')||s.includes('Autospeichern ist deaktiviert.')){
    return s.replace('Gespeichert.',(dict.get('Gespeichert')??'Gespeichert')+'.').replace('Original speichern (Strg+S)',dict.get('Original speichern (Strg+S)')??'Original speichern (Strg+S)').replace('Zuletzt gespeichert am ',d.last).replace('Autospeichern ist aktiviert.',d.autoOn).replace('Autospeichern ist deaktiviert.',d.autoOff);
  }
- for(const p of prefixes)if(s.startsWith(p.trim())&&dict.has(p.trim()))return dict.get(p.trim()).trimEnd()+' '+s.slice(p.trim().length).trimStart();
+ for(const p of prefixes){
+   const prefix=p.trim();
+   if(!s.startsWith(prefix)||!dict.has(prefix))continue;
+   const tail=s.slice(prefix.length).trimStart();
+   // Translate only a known complete error key. Keep arbitrary worker errors,
+   // file locations and other dynamic details exactly as received.
+   const detail=dict.has(tail)?dict.get(tail).trim():tail;
+   return start+dict.get(prefix).trimEnd()+(detail?' '+detail:'')+end;
+ }
  return value;
 }
 const ids=new Set(['fed','tools','format','welcome','notice','settings','printDesk','diagnostics','cutbar','guide','shapeBar','federLoad','multiBox','objectBox','signatureDialog','addSignatureDialog','editSignatureDialog']);

@@ -1,0 +1,27 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "    }) => {\n      this._contentLength = length;\n      this.loadingBar?.hide();\n      firstPagePromise.then(() => {\n        this.eventBus.dispatch(\"documentloaded\", {",
+    "new": "    }) => {\n      if (!isCurrent()) return;\n      this._contentLength = length;\n      this.loadingBar?.hide();\n      firstPagePromise.then(() => {\n        if (!isCurrent()) return;\n        this.eventBus.dispatch(\"documentloaded\", {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    firstPagePromise.then(pdfPage => {\n      this.loadingBar?.setWidth(this.appConfig.viewerContainer);\n      this._initializeAnnotationStorageCallbacks(pdfDocument);\n      Promise.all([animationStarted, storedPromise, pageLayoutPromise, pageModePromise, openActionPromise]).then(async ([timeStamp, stored, pageLayout, pageMode, openAction]) => {\n        const viewOnLoad = AppOptions.get(\"viewOnLoad\");",
+    "new": "    firstPagePromise.then(pdfPage => {\n      if (!isCurrent()) return;\n      this.loadingBar?.setWidth(this.appConfig.viewerContainer);\n      this._initializeAnnotationStorageCallbacks(pdfDocument);\n      Promise.all([animationStarted, storedPromise, pageLayoutPromise, pageModePromise, openActionPromise]).then(async ([timeStamp, stored, pageLayout, pageMode, openAction]) => {\n        if (!isCurrent()) return;\n        const viewOnLoad = AppOptions.get(\"viewOnLoad\");"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "          setTimeout(resolve, FORCE_PAGES_LOADED_TIMEOUT);\n        })]);\n        if (!initialBookmark && !hash) {",
+    "new": "          setTimeout(resolve, FORCE_PAGES_LOADED_TIMEOUT);\n        })]);\n        if (!isCurrent()) return;\n        if (!initialBookmark && !hash) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      }).catch(() => {\n        this.setInitialView();\n      }).then(function () {\n        pdfViewer.update();\n      });\n    });\n    const isCurrent = () => pdfDocument === this.pdfDocument;",
+    "new": "      }).catch(() => {\n        if (isCurrent()) this.setInitialView();\n      }).then(function () {\n        if (isCurrent()) pdfViewer.update();\n      });\n    });\n    const isCurrent = () => pdfDocument === this.pdfDocument;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    onePageRendered.then(data => {\n      this.externalServices.reportTelemetry({\n        type: \"pageInfo\",",
+    "new": "    onePageRendered.then(data => {\n      if (!isCurrent()) return;\n      this.externalServices.reportTelemetry({\n        type: \"pageInfo\","
+  }
+]
