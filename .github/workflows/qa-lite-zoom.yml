@@ -1,17 +1,11 @@
-name: Feder lite native zoom A/B
+name: Feder native zoom geometry attribution
 on:
   push:
-    branches: [qa/feder-lite-zoom]
-  workflow_dispatch:
-    inputs:
-      cpu4:
-        description: Also run matched 4x renderer CPU slowdown after normal A/B passes
-        type: boolean
-        default: false
+    branches: [qa/feder-lite-geometry]
 permissions:
   contents: read
 concurrency:
-  group: feder-lite-native-zoom
+  group: feder-lite-native-zoom-geometry
   cancel-in-progress: true
 jobs:
   compare:
@@ -19,7 +13,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with: {path: candidate, fetch-depth: 2}
+        with: {path: candidate, fetch-depth: 3}
       - uses: actions/checkout@v4
         with: {ref: v5.11.1, path: baseline}
       - uses: actions/setup-dotnet@v4
@@ -62,19 +56,18 @@ jobs:
         shell: pwsh
         working-directory: candidate
         run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-warmup -Pages 100 -Repeats 1 -SyntheticOnly -ProbeMode lite -WarmupOnly
-      - name: Ordinary trusted dense and 1000-page lite ABBA
+      - name: Normal 1000-page geometry attribution (diagnostic only)
         shell: pwsh
         working-directory: candidate
-        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-normal -Pages 24,1000 -Repeats 2 -SyntheticOnly -ProbeMode lite
-      - name: Optional matched 4x renderer slowdown (separate evidence)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.cpu4 }}
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-geometry-normal -Pages 1000 -Repeats 1 -SyntheticOnly -ProbeMode lite -TraceZoomGeometry
+      - name: 4x renderer slowdown geometry attribution after normal diagnostic (not throughput)
         shell: pwsh
         working-directory: candidate
-        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-cpu4 -Pages 1000 -Repeats 2 -SyntheticOnly -ProbeMode lite -CpuThrottle 4
+        run: .\tests\performance\run-zoom-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-lite-geometry-cpu4 -Pages 1000 -Repeats 1 -SyntheticOnly -ProbeMode lite -CpuThrottle 4 -TraceZoomGeometry
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: feder-lite-zoom-results
+          name: feder-lite-geometry-results
           path: |
             candidate/qa-lite-*/metadata.json
             candidate/qa-lite-*/summary.json
