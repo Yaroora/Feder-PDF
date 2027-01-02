@@ -1,9 +1,14 @@
-const FEDER_VERSION='5.11.1'
+const FEDER_VERSION='5.11.2'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 // The custom toolbar must activate on real keyboard events before PDF/document
 // handlers see them. A keyup may arrive on a popover after focus has moved.
 let fedActivationKey=null
+window.addEventListener('federactivation',event=>{
+ if(event.detail?.key!==fedActivationKey)return
+ if(event.detail.release)fedActivationKey=null
+ event.preventDefault()
+})
 window.addEventListener('keydown',e=>{
  const b=e.target.closest?.('#fed button')
  if(!b||document.activeElement!==b||b.disabled||e.defaultPrevented||e.isComposing||
@@ -16,6 +21,27 @@ window.addEventListener('keyup',e=>{
  fedActivationKey=null;e.preventDefault();e.stopImmediatePropagation()
 },true)
 window.addEventListener('blur',()=>fedActivationKey=null)
+// Keep an explicitly focused error detail usable without invoking PDF shortcuts.
+let saveErrorActivationKey=null
+window.addEventListener('federactivation',e=>{
+ if(e.detail?.key!==saveErrorActivationKey)return
+ if(e.detail.release)saveErrorActivationKey=null
+ e.preventDefault()
+})
+window.addEventListener('keydown',e=>{
+ if(!e.target.closest?.('#federSaveError'))return
+ e.stopImmediatePropagation()
+ const b=e.target.closest('button')
+ if(b&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&['Enter',' '].includes(e.key)){
+  e.preventDefault()
+  if(!e.repeat){saveErrorActivationKey=e.key;b.click()}
+ }
+},true)
+window.addEventListener('keyup',e=>{
+ if(e.key===saveErrorActivationKey){saveErrorActivationKey=null;e.preventDefault();e.stopImmediatePropagation()}
+ else if(e.target.closest?.('#federSaveError'))e.stopImmediatePropagation()
+},true)
+window.addEventListener('blur',()=>saveErrorActivationKey=null)
 window.addEventListener('keydown',e=>{
  if(typing(e.target)){
   if(e.ctrlKey&&['s','p'].includes(e.key.toLowerCase())||e.key==='Escape'||e.key==='Enter'&&e.target.tagName==='INPUT')return
@@ -37,7 +63,7 @@ window.addEventListener('keydown',e=>{
  if(cmd){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessage('tab:'+cmd)}
 },true)
 import icons from './icons.js'
-import {createWheelZoomQueue} from './feder-wheel-queue.mjs'
+import {createWheelZoomQueue,createPinchZoomQueue} from './feder-wheel-queue.mjs'
 import './feder-modal-ui.js'
 import './feder-update-ui.js'
 for(const href of ['./feder-modal-ui.css','./feder-update-ui.css']){const css=document.createElement('link');css.rel='stylesheet';css.href=href;document.head.append(css)}
@@ -57,6 +83,58 @@ toast.id='notice';document.body.append(toast)
 let timer
 function tell(t){toast.textContent=t;toast.hidden=false;clearTimeout(timer);timer=setTimeout(()=>toast.hidden=true,3500)}
 toast.hidden=true
+let saveErrorOwner=null,saveErrorCard=null
+function clearSaveError(owner,restoreFocus=true){
+ if(!saveErrorCard||owner!==saveErrorOwner)return
+ saveErrorOwner=null
+ // Remove the path from the DOM once dismissed, saved, or replaced.
+ const old=saveErrorCard,focused=old.contains(document.activeElement)
+ const previous=old.returnFocus
+ if(toast.hidden&&toast.textContent===old.querySelector('textarea').value)toast.textContent=''
+ saveErrorCard=null;old.remove()
+ if(restoreFocus&&focused&&previous?.isConnected&&!previous.closest('dialog,[inert]')&&!document.querySelector('dialog[open]')){
+  try{previous.focus({preventScroll:true})}catch{}
+ }
+}
+function showSaveError(owner,message){
+ if(!owner||owner!==app.pdfDocument)return false
+ if(saveErrorCard&&saveErrorOwner!==owner)clearSaveError(saveErrorOwner)
+ if(!saveErrorCard){
+  const card=document.createElement('aside')
+  card.id='federSaveError';card.setAttribute('aria-labelledby','federSaveErrorTitle')
+  const heading=document.createElement('h2')
+  heading.id='federSaveErrorTitle';heading.setAttribute('role','alert');heading.textContent=tr('Speichern fehlgeschlagen')
+  const detail=document.createElement('textarea')
+  detail.id='federSaveErrorDetail';detail.readOnly=true;detail.rows=4
+  detail.setAttribute('aria-label',tr('Speichern fehlgeschlagen'))
+  const actions=document.createElement('footer')
+  const copy=document.createElement('button'),close=document.createElement('button')
+  copy.type=close.type='button';copy.id='federSaveErrorCopy';close.id='federSaveErrorClose'
+  copy.textContent=tr('Kopieren');close.textContent=tr('Schliessen')
+  copy.onclick=async()=>{
+   const value=detail.value
+   try{
+    await navigator.clipboard.writeText(value)
+    if(saveErrorCard===card&&detail.value===value)copy.textContent=tr('Kopiert')
+   }catch{
+    if(saveErrorCard===card&&detail.value===value){
+     detail.focus({preventScroll:true});detail.select();copy.textContent=tr('Mit Strg+C kopieren')
+    }
+   }
+  }
+  close.onclick=()=>clearSaveError(saveErrorOwner)
+  card.addEventListener('focusin',e=>{
+   const previous=e.relatedTarget
+   if(previous?.isConnected&&!card.contains(previous)&&previous!==document.body&&!previous.closest('dialog,[inert]'))card.returnFocus=previous
+  })
+  actions.append(copy,close);card.append(heading,detail,actions)
+  saveErrorCard=card;document.body.append(card)
+ }
+ saveErrorOwner=owner
+ saveErrorCard.querySelector('textarea').value=message
+ saveErrorCard.querySelector('#federSaveErrorCopy').textContent=tr('Kopieren')
+ return true
+}
 await app.initializedPromise
 const send=m=>chrome.webview.postMessage(m),ui=()=>app.pdfViewer?._layerProperties?.annotationEditorUIManager
 const button=(id,name,label,tip=label)=>'<button id="'+id+'" title="'+tip+'" aria-label="'+tip+'">'+icons[name]+(label?'<span>'+label+'</span>':'')+'</button>'
@@ -99,47 +177,45 @@ function pageReady(){
 for(const name of ['pagerendered','pagesloaded','updateviewarea'])app.eventBus.on(name,()=>{if(!loader.hidden)pageReady()})
 // Ordinary Ctrl-wheel input is evaluated in order, but laid out once per frame.
 // A changed pointer origin is flushed first so each anchor keeps its meaning.
-const wheelZoom=createWheelZoomQueue({
- snapshot:()=>({doc:app.pdfDocument,scale:app.pdfViewer?.currentScale,
-  rotation:app.pdfViewer?.pagesRotation,mode:app.pdfViewer?.scrollMode,
-  left:viewer.scrollLeft,top:viewer.scrollTop,
-  allowed:!!app.pdfDocument&&!app.pdfViewer.isInPresentationMode&&
-   document.visibilityState!=='hidden'&&!app.overlayManager.active&&
-   !active&&!cutting&&!objectDrag&&!batchBusy&&!multiDrag&&!textMove&&!textWidthDrag}),
- apply:(factor,origin)=>app.updateZoom(null,factor,origin),
+// Both wheel sources share geometry and gesture guards, including width changes.
+const zoomSnapshot=()=>{const v=app.pdfViewer;return {
+ doc:app.pdfDocument,scale:v?.currentScale,rotation:v?.pagesRotation,mode:v?.scrollMode,
+ page:v?.scrollMode===3?v.currentPageNumber:null,
+ left:viewer.scrollLeft,top:viewer.scrollTop,
+ allowed:!!app.pdfDocument&&!v.isInPresentationMode&&
+  document.visibilityState!=='hidden'&&!app.overlayManager.active&&
+  !active&&!cutting&&!objectDrag&&!batchBusy&&!multiDrag&&!textMove&&!textWidthDrag}}
+const zoomBatchOptions={
+ snapshot:zoomSnapshot,apply:(factor,origin)=>app.updateZoom(null,factor,origin),
  requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:id=>cancelAnimationFrame(id)
-})
-app.federWheelZoom=(ticks,origin)=>{flushPinch();wheelZoom.push(ticks,origin)}
+}
+const wheelZoom=createWheelZoomQueue(zoomBatchOptions)
+const pinchZoom=createPinchZoomQueue(zoomBatchOptions)
+app.federWheelZoom=(ticks,origin)=>{pinchZoom.flush();wheelZoom.push(ticks,origin)}
 // A pointerdown was already hit-tested: never move its page during capture.
 // New editing gestures cancel only the still-unpainted wheel remainder.
-window.addEventListener('pointerdown',()=>{wheelZoom.cancel();cancelPinch()},true)
-window.addEventListener('keydown',()=>wheelZoom.flush(),true)
-window.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)wheelZoom.flush()},true)
-window.addEventListener('blur',()=>wheelZoom.cancel())
-document.addEventListener('visibilitychange',()=>{if(document.hidden)wheelZoom.cancel()})
+window.addEventListener('pointerdown',()=>{wheelZoom.cancel();pinchZoom.cancel()},true)
+window.addEventListener('keydown',()=>{wheelZoom.flush();pinchZoom.flush()},true)
+window.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey){wheelZoom.flush();pinchZoom.flush()}},true)
+window.addEventListener('blur',()=>{wheelZoom.cancel();pinchZoom.cancel()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden){wheelZoom.cancel();pinchZoom.cancel()}})
 // Native Windows precision touchpads send small Ctrl-wheel deltas, even during momentum scrolling.
-let pinchFrame=0,pinchOrigin,pinchAmount=0,physicalCtrl=false
-function cancelPinch(){
- if(pinchFrame)cancelAnimationFrame(pinchFrame)
- pinchFrame=0;pinchAmount=0
-}
-function flushPinch(){
- if(pinchFrame)cancelAnimationFrame(pinchFrame)
- pinchFrame=0;const d=pinchAmount;pinchAmount=0
- if(d&&app.pdfDocument)app.updateZoom(null,Math.exp(Math.max(-.55,Math.min(.55,d))),pinchOrigin)
-}
+let physicalCtrl=false
 window.addEventListener('keydown',e=>{if(e.key==='Control')physicalCtrl=true},true)
 window.addEventListener('keyup',e=>{if(e.key==='Control')physicalCtrl=false},true)
-window.addEventListener('blur',()=>{physicalCtrl=false;pinchAmount=0})
+window.addEventListener('blur',()=>{physicalCtrl=false})
 window.addEventListener('wheel',e=>{
  if((!viewer.contains(e.target)&&!e.target.closest?.('#multiBox,#objectBox'))||!e.ctrlKey||e.deltaMode!==0||physicalCtrl||Math.abs(e.deltaY)>=100||!app.pdfDocument||!e.deltaY)return
  wheelZoom.flush()
  e.preventDefault();e.stopImmediatePropagation()
- if(active||cutting||objectDrag||batchBusy||multiDrag||textMove||multiDrag||batchBusy)return
- pinchOrigin=[e.clientX,e.clientY];pinchAmount-=e.deltaY/100
- if(!pinchFrame)pinchFrame=requestAnimationFrame(flushPinch)
+ pinchZoom.push(-e.deltaY/100,[e.clientX,e.clientY])
 },{capture:true,passive:false})
 
+// A release outside the WebView may omit pointerup. Only an actual
+// non-touch hover/released capture for the same pointer can clear this gate.
+function clearReleasedPagePointer(e){
+ if(e.isTrusted&&active===e.pointerId&&(e.pointerType==='mouse'||e.pointerType==='pen')&&e.buttons===0&&!(e.pressure>0))active=0
+}
 function installPageGestures(){
  const contacts=new Map(),pens=new Set()
  let base=null,frame=0,coast=0,guard=0,velocity=0,moved=false
@@ -195,6 +271,7 @@ function installPageGestures(){
  function handle(e){
   const id=e.pointerId,down=e.type==='pointerdown',move=e.type==='pointermove'
   if(e.pointerType!=='touch'){
+   if(move)clearReleasedPagePointer(e)
    if(down)halt()
    if(e.pointerType==='pen'){
     if(down){pens.add(id);reject()}
@@ -253,19 +330,31 @@ const clearPageGestures=installPageGestures()
 
 const preferredColor=()=>colors.includes(localStorage.textColor)?localStorage.textColor:colors[11]
 window.federTextColor=preferredColor
-const params=JSON.parse(localStorage.federPens||'{"pen":[0,2],"mark":[6,12]}')
+// Preferences are independent of the document. A missing/corrupt palette must
+// not prevent the viewer from starting, and one invalid field must not discard
+// the other valid settings.
+function loadPenParams(raw){
+ let data
+ try{data=JSON.parse(raw||'null')}catch{}
+ const read=(id,limit,min,max,index,width)=>{
+  const pair=data?.[id],n=Array.isArray(pair)?pair[0]:null,w=Array.isArray(pair)?pair[1]:null
+  return [Number.isInteger(n)&&n>=0&&n<limit?n:index,Number.isFinite(w)&&w>=min&&w<=max?w:width]
+ }
+ return {pen:read('pen',colors.length,1,8,0,2),mark:read('mark',pastels.length,8,24,6,12)}
+}
+const params=loadPenParams(localStorage.federPens)
 let tool='pen',erase=false,rubId=null,dirty=false,rev=0,busy=false,autosave=localStorage.federAuto!=='off',delay,again=false,queuedCopy=false,closing=false,blobFile,docName,job,active=0,cutting=false
 const ink=()=>app.pdfViewer?.annotationEditorMode===15,marker=()=>app.pdfViewer?.annotationEditorMode===9
 let lastSaved=0,autoDue=0,composingText=false
 function autoSaveBlocked(){
  return !!(restorePending||active||cutting||objectDrag||batchBusy||multiDrag||textMove||textWidthDrag||textGesture||
-   straight||moveGuide||ctrlPress||marquee||draft||eraserSession||rubId!==null||busy||composingText||document.querySelector('dialog[open]')||
+   straight||moveGuide||ctrlPress||marquee||draft||eraserSession||rubId!==null||busy||composingText||document.querySelector('dialog[open]')||ui()?.federHasPendingImage||
    focusEditor?.isInEditMode()&&focusEditor.isEmpty()&&(
     !!focusEditor.annotationElementId||app.pdfDocument?.annotationStorage.has(focusEditor.id)||
     app.pdfThumbnailViewer?.hasStructuralChanges()))
 }
 let lastStatus=null
-const statusDateFormat=new Intl.DateTimeFormat('de-CH',{dateStyle:'short',timeStyle:'medium'}),statusTimeFormat=new Intl.DateTimeFormat(federLocale,{hour:'2-digit',minute:'2-digit'})
+const statusDateFormat=new Intl.DateTimeFormat(federLocale,{dateStyle:'short',timeStyle:'medium'}),statusTimeFormat=new Intl.DateTimeFormat(federLocale,{hour:'2-digit',minute:'2-digit'})
 function status(t){
  const detail=localStorage.federSaveDetail,key=[t,dirty,lastSaved,autosave,detail]
  if(lastStatus&&key.every((v,i)=>v===lastStatus[i]))return
@@ -273,15 +362,17 @@ function status(t){
  const date=lastSaved?statusDateFormat.format(lastSaved):''
  el.dataset.state=failed?'error':pending?'busy':dirty?'dirty':clean?'saved':'idle'
  const label=document.createElement('span')
- label.textContent=clean?'Gespeichert':t==='Geändert'?'Nicht gespeichert':t==='Auto aktiv'?'Autospeichern an':t==='Auto aus'?'Autospeichern aus':t
+ label.textContent=tr(clean?'Gespeichert':t==='Geändert'?'Nicht gespeichert':t==='Auto aktiv'?'Autospeichern an':t==='Auto aus'?'Autospeichern aus':t)
  el.replaceChildren(label)
  if(clean){
   const stamp=document.createElement('time');stamp.dateTime=new Date(lastSaved).toISOString()
   stamp.textContent=detail==='date'?date:statusTimeFormat.format(lastSaved)
   el.append(stamp)
  }
- el.title=label.textContent+'. '+(date?'Zuletzt gespeichert am '+date+'. ':'')+(autosave?'Autospeichern ist aktiviert.':'Autospeichern ist deaktiviert.')
- $('write').title='Original speichern (Strg+S). '+el.title
+ // Compose complete translated sentences, rather than asking the DOM
+ // observer to infer a language from a compound German tooltip.
+ el.title=(label.textContent?label.textContent+'. ':'')+(date?tr('Zuletzt gespeichert am {0}.').replace('{0}',date)+' ':'')+tr(autosave?'Autospeichern ist aktiviert.':'Autospeichern ist deaktiviert.')
+ $('write').title=tr('Original speichern (Strg+S)')+'. '+el.title
  lastStatus=key
 }
 function changed(){
@@ -293,7 +384,7 @@ function changed(){
 }
 function schedule(){
  clearTimeout(delay)
- if(!autosave||!window.federDirty(false)){autoDue=0;return}
+ if(!autosave||!fileOriginalReady()||!window.federDirty(false)){autoDue=0;return}
  const wait=1000*Number(localStorage.saveDelay||3)
  autoDue||=Date.now()+wait
  delay=setTimeout(()=>{
@@ -307,7 +398,9 @@ function finishEdit(){
  if(ed?.isInEditMode()&&ed.div.isConnected&&!ed.isEmpty())ed.commit()
  ui()?.endCurrentEditing()
 }
-window.federDirty=(commit=true)=>{if(commit)finishEdit();return !!(dirty||app.pdfThumbnailViewer?.hasStructuralChanges()||app._mergedDocumentNeedsSaving)}
+// An IME candidate is not final text. Host close checks and Save must not
+// commit the draft until compositionend (normal focus behavior remains intact).
+window.federDirty=(commit=true)=>{if(commit&&!composingText)finishEdit();return !!(composingText||dirty||app.pdfThumbnailViewer?.hasStructuralChanges()||app._mergedDocumentNeedsSaving)}
 app.eventBus.on('pagesedited',e=>{
  if(['move','paste','delete','cut','cancelDelete'].includes(e.type)){
   rev++;status(window.federDirty(false)?'Geändert':'Gespeichert');schedule()
@@ -319,15 +412,75 @@ window.addEventListener('drop',e=>{
  const files=Array.from(e.dataTransfer.files).filter(f=>/\.pdf$/i.test(f.name))
  if(files.length){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessageWithAdditionalObjects('batch',files)}
 },true)
+const taggedFileLoads=globalThis.FEDER_FILE_TOKENS===true,taggedFileOwner=globalThis.FEDER_FILE_OWNER_TOKENS===true
+const pendingFileLoads=new Map(),maxPendingFileLoads=16
+let activeFileUrl=null,fileOpenGeneration=0,activeFileGeneration=0,fileOpenPending=null,activeFileTicket=null,fileResetGeneration=-1
+function fileOriginalReady(){return fileOpenPending===null&&activeFileGeneration===fileOpenGeneration}
+function abandonFileAssociation(){
+ activeFileGeneration=null
+ if(fileResetGeneration===fileOpenGeneration)return
+ fileResetGeneration=fileOpenGeneration
+ // Native association is exact-ticket scoped on current Windows; the
+ // older Mac host still receives its untagged reset message.
+ try{send(taggedFileOwner&&activeFileTicket?'reset:'+activeFileTicket:'reset')}catch{}
+}
 window.federFile=f=>{
  if(!f)return
- blobFile=f
- chrome.webview.postMessageWithAdditionalObjects('file',[f])
+ if(!taggedFileLoads){
+  // Older hosts (including the Mac beta) still use the untagged protocol.
+  const previous=blobFile;blobFile=f
+  try{chrome.webview.postMessageWithAdditionalObjects('file',[f])}catch(e){blobFile=previous;tell(e.message)}
+  return
+ }
+ if(pendingFileLoads.size>=maxPendingFileLoads){tell(tr('Zu viele PDF-Öffnungen laufen bereits. Bitte erneut versuchen.'));return}
+ const ticket=crypto.randomUUID()
+ if(pendingFileLoads.has(ticket)){tell(tr('Zu viele PDF-Öffnungen laufen bereits. Bitte erneut versuchen.'));return}
+ pendingFileLoads.set(ticket,f)
+ try{chrome.webview.postMessageWithAdditionalObjects('file:'+ticket,[f])}catch(e){pendingFileLoads.delete(ticket);tell(e.message)}
+}
+function takePendingFile(ticket){
+ if(!taggedFileLoads){const f=blobFile;blobFile=null;return f}
+ if(typeof ticket!=='string')return null
+ const f=pendingFileLoads.get(ticket);pendingFileLoads.delete(ticket);return f
+}
+function releasePendingFile(ticket){
+ if(!taggedFileLoads){blobFile=null;return true}
+ return typeof ticket==='string'&&pendingFileLoads.delete(ticket)
+}
+function releaseActiveFileUrl(){
+ if(activeFileUrl){URL.revokeObjectURL(activeFileUrl);activeFileUrl=null}
+}
+async function openFederFile(f,ticket){
+ const generation=++fileOpenGeneration,previous=activeFileUrl
+ fileOpenPending=generation;activeFileTicket=typeof ticket==='string'?ticket:null
+ clearTimeout(delay);autoDue=0
+ let url=null
+ try{
+  url=URL.createObjectURL(f)
+  abortCutForFileOpen()
+  await app.open({url,originalUrl:encodeURIComponent(f.name)})
+  if(generation!==fileOpenGeneration){URL.revokeObjectURL(url);return false}
+  if(!app.pdfDocument)throw Error(tr('Datei noch nicht bereit.'))
+  // Keep the current Blob URL live for any lazy range reads. Only retire the
+  // previous document's URL after the replacement has successfully opened.
+  activeFileUrl=url;activeFileGeneration=generation
+  // Genuine File replacement must never inherit another PDF's crop bytes.
+  cutUndo=cutRedo=null
+  if(saveErrorOwner&&saveErrorOwner!==app.pdfDocument)clearSaveError(saveErrorOwner,false)
+  if(previous&&previous!==url)URL.revokeObjectURL(previous)
+  return true
+ }catch(e){
+  if(url)URL.revokeObjectURL(url)
+  if(generation!==fileOpenGeneration)return false
+  abandonFileAssociation()
+  throw e
+ }finally{if(fileOpenPending===generation)fileOpenPending=null}
 }
 $('open').onclick=()=>send('open')
-app.eventBus.on('documenterror',e=>{loading(false);tell(e.message);document.body.classList.add('start');send('reset')})
+app.eventBus.on('documenterror',e=>{loading(false);if(saveErrorOwner&&saveErrorOwner!==app.pdfDocument)clearSaveError(saveErrorOwner,false);tell(e.message);document.body.classList.add('start');abandonFileAssociation()})
 app.eventBus.on('pagesinit',()=>{document.body.classList.remove('start');state()})
 const original=async(live=false)=>{
+ if(ui()?.federHasPendingImage)throw Error(tr('Das Bild wird noch geladen. Bitte warte kurz.'))
  if(!live)finishEdit()
  const unmeasured=ui()?.federUnmeasuredTextPages?.()||[]
  if(unmeasured.length)throw Error('Textfeldabmessungen noch nicht bereit. Bitte Seite '+unmeasured.join(', ')+' öffnen und erneut speichern. Änderungen bleiben offen.')
@@ -340,7 +493,7 @@ const original=async(live=false)=>{
  }
  return doc.annotationStorage.size?doc.saveDocument():doc.getData()
 }
-let structureSaveLock=null,restorePending=null
+let structureSaveLock=null,restorePending=null,saveIntentDoc=null,saveIntentGeneration=null,saveOwnerDoc=null,saveOwnerGeneration=null
 function releaseStructureSave(){if(structureSaveLock!==null){document.body.inert=structureSaveLock;structureSaveLock=null}}
 function clearSaveReceipt(job){if(job){clearTimeout(job.receiptTimer);job.receiptTimer=null}}
 function awaitSaveReceipt(owner){
@@ -348,7 +501,7 @@ function awaitSaveReceipt(owner){
  const retry=()=>{
   owner.receiptTimer=null
   if(job!==owner||owner.terminal||!owner.endSent)return
-  if(owner.sourceDoc!==app.pdfDocument||performance.now()>=deadline){
+  if(!saveJobCurrent(owner)||performance.now()>=deadline){
    owner.terminal=true;fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));return
   }
   // Only repeat the terminal query. Data packets are never retransmitted.
@@ -358,60 +511,135 @@ function awaitSaveReceipt(owner){
  clearSaveReceipt(owner)
  owner.receiptTimer=setTimeout(retry,3000)
 }
-function fail(message){releaseStructureSave();trace('Dateiaktion fehlgeschlagen');manualSave=false;clearSaveReceipt(job);job=null;busy=false;closing=false;again=false;queuedCopy=false;status('Fehler');tell(message);clearTimeout(delay)}
+function sameSaveDocument(doc,generation){return doc===app.pdfDocument&&generation===fileOpenGeneration}
+function saveJobCurrent(owner){return sameSaveDocument(owner.sourceDoc,owner.fileGeneration)&&fileOriginalReady()&&owner.fileTicket===activeFileTicket}
+function currentSaveIntents(){return sameSaveDocument(saveIntentDoc,saveIntentGeneration)}
+function resetSaveIntents(){saveIntentDoc=null;saveIntentGeneration=null;closing=false;again=false;queuedCopy=false}
+function ownSaveIntents(doc,generation){if(saveIntentDoc!==doc||saveIntentGeneration!==generation){resetSaveIntents();saveIntentDoc=doc;saveIntentGeneration=generation}}
+function settleObsoleteSave(owner,message,generation=saveOwnerGeneration){
+ // Only this exact operation may release its receipt, busy state and lock.
+ // The replacement might already have its own explicitly queued request.
+ if(saveOwnerDoc!==owner||saveOwnerGeneration!==generation)return false
+ releaseStructureSave();clearSaveReceipt(job);job=null;busy=false;saveOwnerDoc=null;saveOwnerGeneration=null
+ if(!currentSaveIntents())resetSaveIntents()
+ if(!sameSaveDocument(manualSaveDoc,manualSaveGeneration)){manualSave=false;manualSaveDoc=manualSaveGeneration=null}
+ if(message)tell(message)
+ if(app.pdfDocument&&currentSaveIntents())drainSaveRequests()
+ else schedule()
+ return true
+}
+function fail(message,owner=job?.sourceDoc??saveOwnerDoc,generation=job?.fileGeneration??saveOwnerGeneration){
+ if(owner&&!sameSaveDocument(owner,generation)){if(!settleObsoleteSave(owner,message,generation))tell(message);return}
+ releaseStructureSave();trace('Dateiaktion fehlgeschlagen');manualSave=false;manualSaveDoc=manualSaveGeneration=null;clearSaveReceipt(job);job=null;busy=false;saveOwnerDoc=saveOwnerGeneration=null;resetSaveIntents();status('Fehler')
+ // Ordinary notices retain their original timer. A current save failure
+ // needs a durable, selectable local message, not a disappearing toast.
+ if(showSaveError(owner,String(message||tr('Speichern fehlgeschlagen')))){
+  toast.textContent=message;toast.hidden=true;clearTimeout(timer)
+ }else tell(message)
+ clearTimeout(delay)
+}
 // Save Copy has its own queued intent. Never turn a copy request into an original write.
 function drainSaveRequests(){
+ if(!currentSaveIntents()){resetSaveIntents();schedule();return}
+ if(!fileOriginalReady()){
+  // Failed/pending association cannot drain an original write or close.
+  if(queuedCopy&&fileOpenPending===null){queuedCopy=false;closing=false;again=false;void save(false,true);return}
+  resetSaveIntents();schedule();return
+ }
  if(again||closing&&window.federDirty(false)){again=false;void save();return}
  if(queuedCopy){queuedCopy=false;void save(false,true);return}
- if(closing){closing=false;send('close');return}
- schedule()
+ if(closing){resetSaveIntents();send('close'+(taggedFileOwner?':'+activeFileTicket:''));return}
+ resetSaveIntents();schedule()
 }
 async function save(close=false,copy=false,live=false){
- if(!app.pdfDocument||restorePending)return
+ const sourceDoc=app.pdfDocument,sourceGeneration=fileOpenGeneration,sourceFileTicket=activeFileTicket
+ if(!sourceDoc||restorePending)return
+ // Native may already have accepted the replacement path while PDF.js
+ // still presents the previous proxy. Never serialize it to that path.
+ // After failure, a deliberate Save Copy may rescue the visible old PDF.
+ if(fileOpenPending!==null||!copy&&!fileOriginalReady()){
+  if(!live){manualSave=false;manualSaveDoc=manualSaveGeneration=null;tell(tr('Datei noch nicht bereit.'))}
+  return
+ }
  if(live&&autoSaveBlocked()){schedule();return}
+ if(ui()?.federHasPendingImage){if(!busy&&manualSaveDoc===sourceDoc){manualSave=false;manualSaveDoc=null}tell(tr('Das Bild wird noch geladen. Bitte warte kurz.'));return}
+ if(composingText){manualSave=false;manualSaveDoc=manualSaveGeneration=null;tell("Bitte die Bearbeitung zuerst abschließen.");return}
  if(batchBusy||multiDrag||textMove||textWidthDrag||objectDrag){tell("Bitte die Bearbeitung zuerst abschließen.");return}
+ ownSaveIntents(sourceDoc,sourceGeneration)
  if(!copy&&!window.federDirty(!live)&&!busy){closing||=close===true;status('Gespeichert');savedFeedback();drainSaveRequests();return}
  closing||=close===true
  if(cutting){tell('Schneider zuerst abschließen');closing=false;return}
  if(busy){if(copy)queuedCopy=true;else again=true;return}
- busy=true;clearTimeout(delay)
+ busy=true;saveOwnerDoc=sourceDoc;saveOwnerGeneration=sourceGeneration;clearTimeout(delay)
  try{
   if(!live)finishEdit()
   else if(focusEditor?.isInEditMode())ui().addToAnnotationStorage(focusEditor)
-  const at=rev,sourceDoc=app.pdfDocument,rebase=!copy&&!!app.pdfThumbnailViewer?.hasStructuralChanges()
+  const at=rev,rebase=!copy&&!!app.pdfThumbnailViewer?.hasStructuralChanges()
   if(rebase){structureSaveLock=document.body.inert;document.body.inert=true}
   status('Speichern …')
   const bytes=await original(live)
-  if(sourceDoc!==app.pdfDocument){fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));return}
+  if(!sameSaveDocument(sourceDoc,sourceGeneration)||!copy&&(!fileOriginalReady()||sourceFileTicket!==activeFileTicket)){
+   fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'),sourceDoc,sourceGeneration);return
+  }
   if(copy){
    app.downloadManager.download(bytes,'',docName,true)
-   busy=false;status(dirty?'Geändert':'');drainSaveRequests();return
+   busy=false;saveOwnerDoc=saveOwnerGeneration=null;status(dirty?'Geändert':'');drainSaveRequests();return
   }
-  job={at,bytes,offset:0,sourceDoc,rebase,ticket:crypto.randomUUID()};send('save:'+job.ticket+':begin')
- }catch(e){fail(e.message)}
+  if(taggedFileOwner&&!sourceFileTicket){fail(tr('Datei noch nicht bereit.'),sourceDoc,sourceGeneration);return}
+  job={at,bytes,offset:0,sourceDoc,fileGeneration:sourceGeneration,fileTicket:sourceFileTicket,rebase,ticket:crypto.randomUUID()}
+  send('save:'+job.ticket+':begin'+(taggedFileOwner?':'+sourceFileTicket:''))
+ }catch(e){fail(e.message,sourceDoc,sourceGeneration)}
 }
 window.federSave=save
-$('write').onclick=()=>{if(app.pdfDocument&&!cutting)manualSave=true;save()}
+// Only the isolated native TEST host advertises this numeric lifetime probe.
+if(globalThis.FEDER_TEST_SAVE_JOB===true)window.federSaveJobState=()=>job?{ticket:job.ticket,endSent:!!job.endSent,rebase:job.rebase,hasBytes:job.bytes!=null,bytes:job.bytes?.byteLength??0}:null
+$('write').onclick=()=>{if(app.pdfDocument&&!cutting){manualSave=true;manualSaveDoc=app.pdfDocument;manualSaveGeneration=fileOpenGeneration}save()}
 chrome.webview.addEventListener('message',async({data:m})=>{
  try{
  switch(m.action){
  case 'spell':showSpelling(m);break
+ case 'languageChoice':{
+  if(!['de','en','fr','it','es'].includes(m.choice))break
+  const before=globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de',field=$('locale')
+  globalThis.FEDER_LANGUAGE_AUTHORITATIVE=true;globalThis.FEDER_LANGUAGE_CHOICE=m.choice
+  // A delayed authoritative reply must not overwrite a different unsaved
+  // selection in a settings dialog that the user just reopened.
+  if(field&&field.value===before)field.value=m.choice
+  break
+ }
  case 'activate':if(app.pdfDocument){app.pdfViewer.update()};break
- case 'load':
-  lastSaved=Date.parse(m.saved)||0;loading(true);resumeSpot=m.spot?JSON.parse(m.spot):null
-  docName=blobFile.name
-  await app.open({url:URL.createObjectURL(blobFile),originalUrl:encodeURIComponent(docName)})
-  dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus');break
+ case 'load':{
+  const f=takePendingFile(m.ticket)
+  if(!f)break // stale, duplicate or unrelated native reply; never open another File
+  const generation=fileOpenGeneration+1,priorDoc=app.pdfDocument,priorName=docName,priorSaved=lastSaved,priorSpot=resumeSpot
+  lastSaved=Date.parse(m.saved)||0;loading(true)
+  try{resumeSpot=m.spot?JSON.parse(m.spot):null}catch{resumeSpot=null}
+  docName=f.name
+  try{
+   if(await openFederFile(f,m.ticket)){dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus')}
+  }catch(e){
+   if(generation===fileOpenGeneration&&app.pdfDocument===priorDoc){docName=priorName;lastSaved=priorSaved;resumeSpot=priorSpot}
+   throw e
+  }
+  break
+ }
+ case 'file-forwarded':if(taggedFileLoads)releasePendingFile(m.ticket);break
  case 'next':{
   if(!job||m.ticket!==job.ticket||job.terminal||job.endSent)return
-  if(job.sourceDoc!==app.pdfDocument){
+  if(!saveJobCurrent(job)){
    try{send('save:'+job.ticket+':abort')}catch{}
    job.terminal=true;fail(tr('Speicherbestätigung fehlt. Bitte erneut speichern.'));break
   }
   const prefix='save:'+job.ticket+':'
   const b=job.bytes.subarray(job.offset,job.offset+524288)
   job.offset+=b.length
-  if(!b.length){job.endSent=true;send(prefix+'end');awaitSaveReceipt(job)}
+  if(!b.length){
+   job.endSent=true
+   // The native receiver has every byte. Terminal retry only repeats end,
+   // never data. Keep the serialized buffer only for a same-file rebase.
+   if(!job.rebase)job.bytes=null
+   send(prefix+'end');awaitSaveReceipt(job)
+  }
   else if(b.toBase64)send(prefix+'data:'+b.toBase64())
   else{
    let raw=''
@@ -423,27 +651,43 @@ chrome.webview.addEventListener('message',async({data:m})=>{
  case 'saved':{
   const completed=job;if(!completed||m.ticket!==completed.ticket||completed.terminal||!completed.endSent)break
   completed.terminal=true;clearSaveReceipt(completed)
+  if(!saveJobCurrent(completed)){settleObsoleteSave(completed.sourceDoc,undefined,completed.fileGeneration);break}
+  clearSaveError(completed.sourceDoc)
   lastSaved=Date.parse(m.saved)||Date.now();autoDue=0;trace('Original gespeichert')
   if(completed.at===rev&&completed.sourceDoc===app.pdfDocument){
    if(completed.rebase){
     // The actual native write is acknowledged. Reopen only these exact saved bytes;
     // never discard a newer revision or a different document.
     resumeSpot=spot();mouseMode();loading(true)
-    await app.open({data:completed.bytes.slice(),filename:docName})
-    await app.pdfViewer.firstPagePromise
-    if(!app.pdfDocument)throw Error('PDF gespeichert, konnte aber nicht erneut geöffnet werden.')
+    const openingGeneration=fileOpenGeneration
+    try{
+     await app.open({data:completed.bytes.slice(),filename:docName})
+     await app.pdfViewer.firstPagePromise
+     if(!app.pdfDocument)throw Error('PDF gespeichert, konnte aber nicht erneut geöffnet werden.')
+    }catch(e){
+     if(openingGeneration!==fileOpenGeneration){settleObsoleteSave(completed.sourceDoc);break}
+     // The native save really completed; the current same-file reopen did
+     // not. Surface that distinction and never drain its failed close/copy.
+     loading(false);fail(tr('PDF gespeichert, konnte aber nicht erneut geöffnet werden.'),app.pdfDocument);break
+    }
+    if(openingGeneration!==fileOpenGeneration){settleObsoleteSave(completed.sourceDoc);break}
+    releaseActiveFileUrl()
+    // This is the acknowledged same-file rebase, not an unrelated new File.
+    // Carry its explicit queued close/save/copy into the rebased proxy only.
+    if(saveIntentDoc===completed.sourceDoc)saveIntentDoc=app.pdfDocument
+    if(manualSaveDoc===completed.sourceDoc)manualSaveDoc=app.pdfDocument
     cutUndo=cutRedo=null
    }
    dirty=false;delete app._annotationStorageModified;delete app._mergedDocumentNeedsSaving;app.setTitle()
   }
   releaseStructureSave()
   if(!window.federDirty(false))savedFeedback()
-  job=null;busy=false;status(window.federDirty(false)?'Geändert':'Gespeichert')
+  job=null;busy=false;saveOwnerDoc=saveOwnerGeneration=null;status(window.federDirty(false)?'Geändert':'Gespeichert')
   drainSaveRequests()
   break
  }
- case 'save-error':if(job&&m.ticket===job.ticket&&!job.terminal){job.terminal=true;loading(false);fail(m.message)}break
- case 'load-error':if(!job){loading(false);tell(m.message)}break
+ case 'save-error':if(job&&m.ticket===job.ticket&&!job.terminal){job.terminal=true;if(saveJobCurrent(job))loading(false);fail(m.message,job.sourceDoc,job.fileGeneration)}break
+ case 'load-error':if(releasePendingFile(m.ticket)&&!job){if(!taggedFileLoads)loading(false);tell(m.message)}break
  case 'restore-approved':{
   if(restorePending||busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');break}
   if(typeof m.ticket!=='string'||typeof m.id!=='string')break
@@ -457,7 +701,8 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   const pending=restorePending;restorePending=null;document.body.inert=pending.inert;tell(m.message)
   break
  }
- case 'history':historyPanel(m.list,m.request);break
+ case 'history':historyPanel(m.list,m.request,m.page,m.more);break
+ case 'history-error':historyError(m.request,m.message);break
  case 'notice':tell(m.text);break
  case 'deactivate':active=0;cancelSelectionDrag();settleTextDrags();resetToolSwitch();clearPageGestures();insertJob++;ctrlTap=ctrlPress=null;if(!cutting&&app.pdfDocument)mouseMode();break
  case 'usage':updateUsage(m);break
@@ -473,11 +718,18 @@ chrome.webview.addEventListener('message',async({data:m})=>{
 })
 let panelAnchor=null,panelKeyAction=null,pendingHistory=null,historySequence=0
 function cancelHistory(){if(pendingHistory){if(pendingHistory.tagged)pendingHistory=null;else pendingHistory.wanted=false}}
-function requestHistory(){
- const doc=app.pdfDocument,tagged=globalThis.FEDER_HISTORY_TOKENS===true
+const pagedHistory=globalThis.FEDER_HISTORY_PAGES===true
+function requestHistory(page=0){
+ const doc=app.pdfDocument,tagged=globalThis.FEDER_HISTORY_TOKENS===true,paged=tagged&&pagedHistory
  if(!tagged&&pendingHistory){pendingHistory.wanted=true;pendingHistory.wantDoc=doc;return}
- pendingHistory={id:String(++historySequence),tagged,doc,wantDoc:doc,wanted:true}
- send(tagged?'history:'+pendingHistory.id:'history')
+ pendingHistory={id:String(++historySequence),tagged,paged,page,doc,wantDoc:doc,wanted:true}
+ send(tagged?'history:'+pendingHistory.id+(paged?':'+page:''):'history')
+}
+function historyError(request,message){
+ const p=pendingHistory
+ if(!p||(p.tagged?request!==p.id:request!=null))return
+ pendingHistory=null
+ if(p.wanted&&p.wantDoc===app.pdfDocument)tell(message)
 }
 function pop(id,html){
  if(panelAnchor&&panelAnchor!==$(id))panelAnchor.setAttribute('aria-expanded','false')
@@ -494,7 +746,10 @@ function focusPanel(preferred){
   (preferred||panelItems()[0]||panel).focus({preventScroll:true})
 }
 function hide(restoreFocus=false){
- const anchor=panelAnchor;panelAnchor=null;panelKeyAction=null;cancelHistory()
+ const anchor=panelAnchor
+ if(!anchor&&!pendingHistory&&!panelKeyAction&&panel.hidden)return
+ panelAnchor=null;panelKeyAction=null;cancelHistory()
+ if(anchor===$('history')&&pagedHistory){try{send('history-close')}catch{}}
  if(anchor)anchor.setAttribute('aria-expanded','false')
  panel.removeAttribute('role');panel.removeAttribute('aria-labelledby');panel.hidden=true
  if(restoreFocus&&anchor?.isConnected&&!anchor.disabled)anchor.focus({preventScroll:true})
@@ -523,20 +778,33 @@ for(const evt of ['pointerup','pointercancel'])window.addEventListener(evt,e=>{i
 window.addEventListener('blur',()=>{active=0})
 $('history').onclick=()=>{if(!panel.hidden&&panelAnchor===$('history'))hide(true);else{hide();requestHistory()}}
 $('history').addEventListener('blur',()=>cancelHistory())
-function historyPanel(list,request){
+function historyPanel(list,request,page=0,more=false){
  const p=pendingHistory
- if(!p||(p.tagged?request!==p.id:request!=null))return
+ if(!p||(p.tagged?request!==p.id:request!=null)||p.paged&&p.page!==page)return
  pendingHistory=null
  if(!p.wanted||p.wantDoc!==app.pdfDocument)return
  if(p.doc!==p.wantDoc){requestHistory();return}
- pop('history','<h3>Versionsverlauf</h3><p>Frühere Stände auf diesem PC. Zum Wiederherstellen anklicken.</p>'+(list.length?'':'<p>Noch keine Versionen.</p>'))
+ const ownedFocus=document.activeElement===$('history')||panel.contains(document.activeElement)
+ pop('history','<h3>Versionsverlauf</h3><p>Frühere Stände auf diesem PC. Zum Wiederherstellen anklicken.</p>'+(list.length?'':page>0?'<p>Diese Version ist nicht mehr verfügbar.</p>':'<p>Noch keine Versionen.</p>'))
+ panel.scrollTop=0
+ if(p.paged&&(page>0||more)){
+  const pager=document.createElement('div');pager.className='historyPager';pager.dataset.page=String(page)
+  for(const [id,label,disabled,next] of [['historyPrev','Vorherige Seite',page===0,page-1],['historyNext','Nächste Seite',!more,page+1]]){
+   const b=document.createElement('button');b.type='button';b.id=id;b.textContent=tr(label);b.disabled=disabled;b.onclick=()=>requestHistory(next);pager.append(b)
+  }
+  panel.append(pager)
+ }
+ const stampCounts=new Map()
+ for(const item of list){const key=item.id.slice(0,19);stampCounts.set(key,(stampCounts.get(key)||0)+1)}
  for(const item of list){
   const b=document.createElement('button')
-  const stamp=item.id.slice(0,19).replace(/ (\d+)-(\d+)-(\d+)/,' $1:$2:$3')
+  const generated=/^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}(?:-\d{3})?\.pdf$/i.test(item.id),prefix=item.id.slice(0,19)
+  const milliseconds=generated&&stampCounts.get(prefix)>1&&/-\d{3}\.pdf$/i.test(item.id)?'.'+item.id.slice(20,23):''
+  const stamp=generated?prefix.replace(/ (\d+)-(\d+)-(\d+)/,' $1:$2:$3')+milliseconds:item.id
   const date=document.createElement('span'),size=document.createElement('small')
   date.textContent=stamp;size.textContent=Math.ceil(item.size/1024)+' KB'
-  b.type='button';b.className='historyRow';b.append(date,size)
-  b.title='Diese Version wiederherstellen';b.setAttribute('aria-label',tr('Diese Version wiederherstellen')+': '+stamp+', '+size.textContent)
+  b.type='button';b.className='historyRow';b.dataset.versionId=item.id;b.append(date,size)
+  b.title=tr('Diese Version wiederherstellen')+': '+item.id;b.setAttribute('aria-label',tr('Diese Version wiederherstellen')+': '+stamp+', '+item.id+', '+size.textContent)
   b.onclick=()=>{
    if(restorePending||busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');return}
    hide();send('restorePrompt:'+item.id)
@@ -550,7 +818,7 @@ function historyPanel(list,request){
   if(next===null)return false
   rows[next].focus({preventScroll:true});return true
  }
- focusPanel()
+ if(ownedFocus)(panel.querySelector('.historyRow')||panelItems()[0]||panel).focus({preventScroll:true})
 }
 const scale=()=>send('scale:'+(localStorage.federScale||100))
 scale()
@@ -837,6 +1105,7 @@ function installToolSwitch(){
  app.eventBus.on('annotationeditormodechanged',e=>{if(e.mode!==15)cancel()})
  window.addEventListener('blur',()=>interruptQueued())
  window.addEventListener('lostpointercapture',e=>{
+  clearReleasedPagePointer(e)
   // A normal transfer to the ink layer has already popped the stroke.
   if(e.target===viewer&&pending.some(s=>s.id===e.pointerId&&!s.done))interruptQueued(e.pointerId)
  },true)
@@ -849,7 +1118,7 @@ let batchBusy=0,multiDrag=null,marquee=null,lastBox=0,suppressMenu=0,eraserSessi
 // insertion. Zoom, scroll and external focus changes do not end editing.
 function invalidateModeIntent(){
  modeIntent++;pendingAreaIntent=0;insertJob++;ctrlTap=ctrlPress=null
- cancelSelectionDrag();cancelPenErase(false);rubId=null
+ cancelSelectionDrag();cancelPenErase(false);cancelTextGesture();rubId=null
 }
 bar.addEventListener('click',e=>{
  if(e.target.closest('#mouse,#textTool,#pen,#mark,#rub,#rule,#shapes,#cut,#sign,#rotate,#palette'))invalidateModeIntent()
@@ -1076,6 +1345,21 @@ function validSelectionRect(r,allowDegenerate=true){
 function remapData(source,index,f,tx,ty){
  if(![f,tx,ty].every(Number.isFinite)||f<=0||!validSelectionRect(source?.rect))throw Error('Keine gültige Auswahl.')
  const d=structuredClone(source)
+ // Real Stamp copies always carry their serialized local image data URL.
+ // A missing URL must never fall through to the Stamp file chooser.
+ if(d.annotationType===13&&(typeof d.bitmapUrl!=='string'||!/^data:image\//.test(d.bitmapUrl)))throw Error('Keine gültige Auswahl.')
+ if(d.annotationType===3){
+  // FreeText paintRuns consumes integer offsets and flag bits. A malformed
+  // external clipboard run can otherwise yield NaN lengths and silently
+  // create a blank field. Validate before any editor/draw state is created.
+  if(typeof d.value!=='string'||!d.value.trim()||!Number.isFinite(d.fontSize)||d.fontSize<=0||
+     (!Array.isArray(d.color)&&!ArrayBuffer.isView(d.color))||d.color.length!==3||
+     !Array.from(d.color).every(n=>Number.isFinite(n)&&n>=0&&n<=255)||
+     (d.federStyle!=null&&(!Array.isArray(d.federStyle)||!d.federStyle.every(r=>Array.isArray(r)&&r.length===2&&
+      Number.isSafeInteger(r[0])&&r[0]>=0&&Number.isSafeInteger(r[1])))))throw Error('Keine gültige Auswahl.')
+  // Retain valid legacy metadata exactly, including zero/duplicate endpoints,
+  // trailing styled whitespace and signed/unsigned flag representations.
+ }
  // A custom clipboard payload must never be able to reuse an original PDF
  // annotation ID; only style/geometry content is copied.
  delete d.id;delete d.annotationElementId;delete d.popupRef;delete d.comment;delete d.structTreeParentId
@@ -1105,6 +1389,7 @@ function remapData(source,index,f,tx,ty){
   d[key]*=f
   if(!Number.isFinite(d[key]))throw Error('Keine gültige Auswahl.')
  }
+ if(d.annotationType===3&&!(d.fontSize>0))throw Error('Keine gültige Auswahl.')
  return d
 }
 async function replaceMany(before,data,index,f,tx,ty){
@@ -1119,6 +1404,12 @@ async function replaceMany(before,data,index,f,tx,ty){
   if(doc!==app.pdfDocument||manager!==ui())return
   if(!layer?.div?.isConnected||manager.getLayer(index)!==layer)throw Error('Seite gewechselt.')
   for(const d of mapped){
+   // Batch Stamp deserialization must finish decoding before attaching any
+   // member of the compound operation.
+   if(d.annotationType===13)d.federBatch=true
+   // A synthesized batch carries absolute PDF coordinates; never expose this
+   // internal marker through JSON clipboard data or persistent annotations.
+   d[Symbol.for("feder.batchPageOrigin")]=true
    const ed=await layer.deserialize(d)
    if(ed){ed.isClone=true;ed.federBatch=true;added.push(ed)}
    if(doc!==app.pdfDocument||manager!==ui())return
@@ -1132,7 +1423,10 @@ async function replaceMany(before,data,index,f,tx,ty){
  }catch(err){
   if(doc===app.pdfDocument)tell('Auswahl konnte nicht übernommen werden. '+err.message)
  }finally{
-  for(const ed of added)if(!ed.isAttachedToDOM&&ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}
+  for(const ed of added)if(!ed.isAttachedToDOM){
+   try{ed.federDiscardDetached?.()}catch{}
+   if(ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}
+  }
   batchBusy--
  }
 }
@@ -1199,7 +1493,7 @@ function occupiedPasteRects(index){
 }
 const clipboardType='application/x-feder-pdf'
 for(const type of ['copy','cut'])window.addEventListener(type,e=>{
- if(typing(e.target)||!app.pdfDocument||cutting||!e.clipboardData)return
+ if(typing(e.target)||!app.pdfDocument||cutting||!e.clipboardData||document.querySelector('dialog[open]'))return
  const list=selectedItems()
  if(!list.length)return
  stop(e)
@@ -1211,7 +1505,7 @@ for(const type of ['copy','cut'])window.addEventListener(type,e=>{
  }catch(err){tell(err.message)}
 },true)
 window.addEventListener('paste',e=>{
- if(!e.clipboardData||typing(e.target)||cutting||!app.pdfDocument)return
+ if(!e.clipboardData||typing(e.target)||cutting||!app.pdfDocument||document.querySelector('dialog[open]'))return
  const raw=e.clipboardData.getData(clipboardType)
  if(!raw)return
  stop(e)
@@ -1430,10 +1724,11 @@ function centerSingle(){
  viewer.classList.toggle('centerSingle',app.pdfViewer.scrollMode===3)
 }
 for(const type of ['scrollmodechanged','pagesinit','scalechanging','rotationchanging','pagesloaded'])app.eventBus.on(type,centerSingle)
-let manualSave=false,saveTimer
+let manualSave=false,manualSaveDoc=null,manualSaveGeneration=null,saveTimer
 function savedFeedback(){
  if(!manualSave)return
- manualSave=false
+ if(!sameSaveDocument(manualSaveDoc,manualSaveGeneration)){manualSave=false;manualSaveDoc=manualSaveGeneration=null;return}
+ manualSave=false;manualSaveDoc=manualSaveGeneration=null
  const b=$('write')
  clearTimeout(saveTimer);b.classList.remove('savedNow');void b.offsetWidth
  b.classList.add('savedNow');b.querySelector('span').textContent='Gespeichert'
@@ -1465,6 +1760,15 @@ for(const kind of ['pointerdown','pointermove','pointerup','pointercancel']){
 }
 $('viewerContainer').addEventListener('input',e=>{if(e.target.closest?.('.annotationLayer'))cutUndo=cutRedo=null;changed()},true)
 window.addEventListener('keydown',e=>{
+ const fileShortcut=(e.ctrlKey||e.metaKey)&&['o','s'].includes(e.key.toLowerCase())
+ if(e.isComposing||composingText){
+  if(fileShortcut)e.stopImmediatePropagation()
+  return
+ }
+ if(document.querySelector('dialog[open]')){
+  if(fileShortcut){e.preventDefault();e.stopImmediatePropagation()}
+  return
+ }
  if(e.key==='Escape'){hide();if(cutting)cancelCut();erase=false;state()}
  if(e.target.closest?.('#settings,#welcome input'))return
  if(e.key==='Enter'&&cutting){e.preventDefault();advance();return}
@@ -1472,18 +1776,32 @@ window.addEventListener('keydown',e=>{
  const action={o:'open',s:'write'}[e.key.toLowerCase()]
  if(action){e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey&&action==='write')save(false,true);else $(action).click()}
 },true)
-let frame,box,origin,drag,cutPage,preview,cutData,cutbar,block=false,cutUndo,cutRedo
+let frame,box,origin,drag,cutPage,preview,cutData,cutbar,block=false,cutUndo,cutRedo,cutEpoch=0,cutWork=null
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
-function cancelCut(){
+function releaseCutWork(work){
+ if(cutWork!==work)return
+ cutWork=null;block=false;work.outer.inert=work.outerInert;work.bar.inert=work.barInert
+}
+function cancelCut(scheduleAfter=true){
  if(block)return
- cutting=false;drag=box=origin=cutData=preview=null
+ cutEpoch++
+ cutting=false;drag=box=origin=cutData=null
+ if(preview){preview.width=preview.height=0}
  frame?.remove();$('sourceBox')?.remove();cutbar?.remove()
- document.body.classList.remove('cutting');state();schedule()
+ frame=cutPage=cutbar=preview=null
+ document.body.classList.remove('cutting');state();if(scheduleAfter)schedule()
+}
+function abortCutForFileOpen(){
+ if(!cutting&&!block&&!drag&&!cutbar)return
+ if(cutWork)releaseCutWork(cutWork)
+ cancelCut(false)
 }
 $('cut').onclick=()=>{
  if(cutting){cancelCut();return}
  if(busy)return tell('Speicherung läuft noch')
+ if(!app.pdfDocument||!fileOriginalReady())return
  if(app.pdfThumbnailViewer?.hasStructuralChanges())return tell('Nach Seitenänderungen zuerst speichern und neu öffnen.')
+ cutEpoch++
  finishEdit();erase=false;hide()
  if(app.pdfDocument)app.pdfViewer.annotationEditorMode={mode:0}
  cutting=true;document.body.classList.add('cutting');state()
@@ -1588,33 +1906,49 @@ async function shiftPdf(bytes,num,from,to){
  if(fragment)page.drawPage(fragment,to)
  return pdf.save({useObjectStreams:false,updateFieldAppearances:false})
 }
-async function reloadBytes(bytes,num){
+async function reloadBytes(bytes,num,generation){
+ if(generation!==fileOpenGeneration||!app.pdfDocument)return false
  const scale=app.pdfViewer.currentScaleValue,rot=app.pdfViewer.pagesRotation,top=$('viewerContainer').scrollTop
- const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}))
- await app.open({url,originalUrl:encodeURIComponent(docName)})
+ // PDF.js may transfer its input buffer. Preserve the caller's cut/undo bytes.
+ await app.open({data:bytes.slice(),filename:docName})
+ if(generation!==fileOpenGeneration)return false
+ const reopened=app.pdfDocument
+ if(!reopened)throw Error(tr('Datei noch nicht bereit.'))
  await app.pdfViewer.firstPagePromise
+ if(generation!==fileOpenGeneration||app.pdfDocument!==reopened)return false
+ releaseActiveFileUrl()
  app.pdfViewer.pagesRotation=rot;app.pdfViewer.currentScaleValue=scale;app.page=num
  $('viewerContainer').scrollTop=top
- URL.revokeObjectURL(url)
- changed()
+ changed();return true
 }
 async function advance(){
- if(!frame||!box||block||$('accept').disabled)return
- block=true;cutbar.inert=true;$('outerContainer').inert=true
+ if(!frame||!box||block||$('accept').disabled||!app.pdfDocument)return
+ const work={epoch:cutEpoch,generation:fileOpenGeneration,doc:app.pdfDocument,frame,page:cutPage,bar:cutbar,outer:$('outerContainer'),barInert:cutbar.inert,outerInert:$('outerContainer').inert}
+ cutWork=work;block=true;work.bar.inert=true;work.outer.inert=true
+ const ownsFile=()=>cutWork===work&&cutEpoch===work.epoch&&fileOpenGeneration===work.generation
+ const ownsSource=()=>ownsFile()&&app.pdfDocument===work.doc&&frame===work.frame&&cutPage===work.page
+ let localPreview=null
  try{
-  const num=+cutPage.dataset.pageNumber,v=app.pdfViewer.getPageView(num-1).viewport
+  const num=+work.page.dataset.pageNumber,v=app.pdfViewer.getPageView(num-1).viewport
   if(!origin){
    $('hint').textContent='Vorschau wird erstellt …'
-   cutData=await original()
+   const sourceBytes=await original()
+   if(!ownsSource())return
    const pdfjs=await import('../build/pdf.mjs')
-   const load=pdfjs.getDocument({data:cutData.slice()}),pdf=await load.promise
+   if(!ownsSource())return
+   const load=pdfjs.getDocument({data:sourceBytes.slice()})
    try{
+    const pdf=await load.promise
+    if(!ownsSource())return
     const page=await pdf.getPage(num)
+    if(!ownsSource())return
     const pv=page.getViewport({rotation:v.rotation,scale:Math.min(v.scale*1.5,3600*v.scale/Math.max(v.width,v.height))})
-    preview=document.createElement('canvas')
-    preview.width=Math.ceil(pv.width*box.w);preview.height=Math.ceil(pv.height*box.h)
-    await page.render({canvasContext:preview.getContext('2d'),viewport:pv,transform:[1,0,0,1,-pv.width*box.x,-pv.height*box.y]}).promise
+    localPreview=document.createElement('canvas')
+    localPreview.width=Math.ceil(pv.width*box.w);localPreview.height=Math.ceil(pv.height*box.h)
+    await page.render({canvasContext:localPreview.getContext('2d'),viewport:pv,transform:[1,0,0,1,-pv.width*box.x,-pv.height*box.y]}).promise
    }finally{await load.destroy()}
+   if(!ownsSource())return
+   cutData=sourceBytes;preview=localPreview;localPreview=null
    origin={...box}
    const source=document.createElement('div');source.id='sourceBox';place(source,origin);cutPage.append(source)
    frame.replaceChildren(preview);frame.classList.add('lifted')
@@ -1622,26 +1956,34 @@ async function advance(){
    $('accept').innerHTML=icons.check+'Übernehmen'
   }else{
    $('hint').textContent='Verschiebe Inhalt …'
-   const moved=await shiftPdf(cutData,num,pdfBox(origin,v),pdfBox(box,v))
-   cutUndo={before:cutData,after:moved,num};cutRedo=null
-   await reloadBytes(moved,num)
-   block=false;cancelCut();tell('Bereich verschoben')
+   const before=cutData
+   const moved=await shiftPdf(before,num,pdfBox(origin,v),pdfBox(box,v))
+   if(!ownsSource())return
+   cutUndo={before,after:moved,num,owner:work.generation,document:work.doc};cutRedo=null
+   const reloaded=await reloadBytes(moved,num,work.generation)
+   if(!ownsFile())return
+   if(!reloaded){releaseCutWork(work);cancelCut(false);tell(tr('Datei noch nicht bereit.'));return}
+   cutUndo.document=app.pdfDocument
+   releaseCutWork(work);cancelCut();tell('Bereich verschoben')
   }
- }catch(err){block=false;cancelCut();tell('Schneider: '+err.message)}
- finally{$('outerContainer').inert=false;cutbar.inert=false;block=false}
+ }catch(err){if(ownsFile()){releaseCutWork(work);cancelCut();tell('Schneider: '+err.message)}}
+ finally{if(localPreview){localPreview.width=localPreview.height=0}releaseCutWork(work)}
 }
 async function historyStep(redo){
- if(cutting||batchBusy)return
+ if(cutting||batchBusy||!app.pdfDocument)return
  const grouped=members.length>0;clearMulti();clearPick()
- const item=redo?cutRedo:cutUndo
+ let item=redo?cutRedo:cutUndo
+ if(item&&item.owner!==fileOpenGeneration){cutUndo=cutRedo=null;return}
+ if(item&&item.document!==app.pdfDocument){cutUndo=cutRedo=null;item=null}
  if(!item||ui()?.federCan(redo)){ui()?.[redo?'redo':'undo']();if(grouped)mouseMode();return}
  if(busy)return
+ const generation=fileOpenGeneration,epoch=++cutEpoch
  cutting=true
  try{
-  await reloadBytes(redo?item.after:item.before,item.num)
-  cutUndo=redo?item:null;cutRedo=redo?null:item
- }catch(e){tell(e.message)}
- finally{cutting=false;state()}
+  if(!await reloadBytes(redo?item.after:item.before,item.num,generation)||generation!==fileOpenGeneration||epoch!==cutEpoch)return
+  item.document=app.pdfDocument;cutUndo=redo?item:null;cutRedo=redo?null:item
+ }catch(e){if(generation===fileOpenGeneration&&epoch===cutEpoch)tell(e.message)}
+ finally{if(epoch===cutEpoch){cutting=false;state()}}
 }
 $('undo').onclick=()=>historyStep(false);$('redo').onclick=()=>historyStep(true)
 window.addEventListener('keydown',e=>{
@@ -1760,7 +2102,11 @@ $('prefs').onclick=()=>{
   if(!focusEditor){txtColor=newColor;$('fontPt').value=txtSize;if(isText()){textParam(11,txtSize);textParam(12,txtColor);syncFormat()}}
   const chosenLanguage=$('locale').value
   settings.close();appearance();if(previousScale!==localStorage.federScale)scale()
-  if(chosenLanguage!==(globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de')){globalThis.FEDER_LANGUAGE_CHOICE=chosenLanguage;send('language:'+chosenLanguage)}
+  if(chosenLanguage!==(globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de')){
+   // Older platform hosts may not yet return authoritative preferences.
+   if(!globalThis.FEDER_LANGUAGE_AUTHORITATIVE)globalThis.FEDER_LANGUAGE_CHOICE=chosenLanguage
+   send('language:'+chosenLanguage)
+  }
   autoDue=0;schedule();status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus')
  }
  settings.showModal();send('usage')
@@ -1779,7 +2125,7 @@ function spot(){
  if(!l)return null
  return {page:l.pageNumber,left:l.left,top:l.top,rotation:v.pagesRotation,single:v.scrollMode===3,zoom:v.currentScaleValue}
 }
-window.federBusy=()=>!!restorePending||busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove||!!textWidthDrag
+window.federBusy=()=>!!restorePending||busy||block||batchBusy||!!objectDrag||!!multiDrag||!!straight||!!active||!!textMove||!!textWidthDrag||composingText||!!ui()?.federHasPendingImage
 window.federTabState=()=>({dirty:window.federDirty(),spot:spot()})
 app.eventBus.on('updateviewarea',()=>{
  clearTimeout(locationTimer)
@@ -1873,15 +2219,23 @@ window.federFocus=ed=>{
  txtColor=ed.color;syncFormat()
 }
 window.readRuns=el=>{
- const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),spans=[]
+ const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),spans=[],styles=new WeakMap()
+ // Style reads are stable during this synchronous traversal. Read each
+ // element once; font weight/style are inherited computed values, so an
+ // explicit normal span inside bold/italic must not inherit the outer bit.
+ const styleFor=node=>{let css=styles.get(node);if(!css){css=getComputedStyle(node);styles.set(node,css)}return css}
+ const baseColor=styleFor(el).color
  let n=0
  while(walker.nextNode()){
   let t=walker.currentNode,flags=0
   n+=t.data.replace(/[\r\n]/g,'').length
+  const effective=styleFor(t.parentElement)
+  if(effective.fontStyle==='italic')flags|=8
+  if(+effective.fontWeight>=600)flags|=1
+  // Decoration propagates through inline descendants rather than inheriting
+  // as a computed property. Numeric script alignment also needs its wrapper.
   for(let p=t.parentElement;p&&p!==el;p=p.parentElement){
-   const css=getComputedStyle(p)
-   if(css.fontStyle==='italic')flags|=8
-   if(+css.fontWeight>=600)flags|=1
+   const css=styleFor(p)
    if(css.textDecorationLine.includes('underline'))flags|=2
    if(css.textDecorationLine.includes('line-through'))flags|=4
    if(!(flags&0x60000000)){
@@ -1889,8 +2243,8 @@ window.readRuns=el=>{
     else if(p.tagName==='SUB'||css.verticalAlign==='sub')flags|=0x40000000
    }
   }
-  const color=getComputedStyle(t.parentElement).color
-  if(color!==getComputedStyle(el).color){
+  const color=effective.color
+  if(color!==baseColor){
    const [r,g,b]=color.match(/\d+/g).map(Number)
    flags|=16|(r<<21)|(g<<13)|(b<<5)
   }
@@ -1954,15 +2308,29 @@ const richClipboardType='application/x-feder-rich-text'
 function richWrap(node,out,blocks=true){
  const tag=node.tagName,style=node.style
  if(blocks&&(tag==='DIV'||tag==='P')){const el=document.createElement('div');out.append(el);out=el}
+ // Preserve supported explicit resets as well as positive formatting.
+ // Feder renders b/strong bold; a child span may explicitly reset that
+ // inherited weight (or italic) when only part of a selection is unstyled.
+ const normalWeight=tag!=='B'&&tag!=='STRONG'&&(style.fontWeight?
+  style.fontWeight==='normal'||(/^\d+$/.test(style.fontWeight)&&+style.fontWeight<600):
+  node.classList?.contains('federNormalWeight'))
+ const normalItalic=style.fontStyle?style.fontStyle==='normal':node.classList?.contains('federNormalItalic')
  const flags=[
-  [tag==='B'||tag==='STRONG'||style.fontWeight==='bold'||parseInt(style.fontWeight)>=600,'b'],
-  [tag==='I'||tag==='EM'||style.fontStyle==='italic','i'],
+  [!normalWeight&&(tag==='B'||tag==='STRONG'||style.fontWeight==='bold'||parseInt(style.fontWeight)>=600),'b'],
+  [!normalItalic&&(tag==='I'||tag==='EM'||style.fontStyle==='italic'),'i'],
   [tag==='U'||style.textDecorationLine.includes('underline')||style.textDecoration.includes('underline'),'u'],
   [tag==='S'||tag==='STRIKE'||tag==='DEL'||style.textDecorationLine.includes('line-through')||style.textDecoration.includes('line-through'),'strike'],
   [tag==='SUP'||style.verticalAlign==='super','sup'],
   [tag==='SUB'||style.verticalAlign==='sub','sub']
  ]
  for(const [on,t] of flags)if(on){const el=document.createElement(t);out.append(el);out=el}
+ if(normalWeight||normalItalic){
+  // The viewer's style-src CSP blocks inline style attributes parsed from
+  // clipboard HTML. Only these two normalized class tokens are retained.
+  const el=document.createElement('span')
+  el.className=[normalWeight?'federNormalWeight':'',normalItalic?'federNormalItalic':''].filter(Boolean).join(' ')
+  out.append(el);out=el
+ }
  return richColor(style.color||(tag==='FONT'?node.getAttribute('color'):''),out)
 }
 function richColor(color,out){
@@ -2078,7 +2446,7 @@ function selectForMove(ed){
  ui().setSelected(ed);ed.focus();window.federFocus(ed)
 }
 function moveText(g,x,y){
- if(!g.ed||!g.ed.div?.isConnected)return
+ if(g.doc!==app.pdfDocument||g.manager!==ui()||!g.ed||!g.ed.div?.isConnected)return
  if(!g.moved){
   if(Math.hypot(x-g.x,y-g.y)<4)return
   ui().setUpDragSession();g.moved=true;document.body.classList.add('movingText')
@@ -2089,7 +2457,8 @@ function moveText(g,x,y){
 function endTextGesture(g){
  if(g!==textGesture)return
  textGesture=null;document.body.classList.remove('movingText')
- if(g.moved){ui()?.endDragSession();return}
+ if(g.doc!==app.pdfDocument||g.manager!==ui())return
+ if(g.moved){g.manager.endDragSession();return}
  if(g.again&&!g.cancel&&g.ed?.div?.isConnected){
   const ed=g.ed;ed.enterInEditMode()
   const r=document.caretRangeFromPoint(g.x,g.y)
@@ -2097,12 +2466,17 @@ function endTextGesture(g){
   else getSelection().collapse(ed.editorDiv,ed.editorDiv.childNodes.length)
  }
 }
+function cancelTextGesture(g=textGesture){
+ if(!g||g!==textGesture)return
+ g.cancel=true;g.done=true;endTextGesture(g)
+}
 window.addEventListener('pointerdown',e=>{
  if(e.ctrlKey||e.button!==0||cutting||shapeKind||e.target.closest?.('.editToolbar,#tools,#format,.federTextWidth')||!ui())return
  let ed=e.target.closest?.('.freeTextEditor')?.federEditor
  const annotation=e.target.closest?.('.freeTextAnnotation')
  if(!isText()&&app.pdfViewer.annotationEditorMode!==0)return
  if(!ed&&!annotation){
+  if(e.target.closest?.('#viewerContainer'))cancelTextGesture()
   if(isText()&&focusEditor&&e.target.closest?.('#viewerContainer')){
    stop(e);hide();
    if(!focusEditor.federDeleteClearedText?.())finishEdit()
@@ -2113,10 +2487,8 @@ window.addEventListener('pointerdown',e=>{
  }
  if(ed?.isInEditMode())return
  stop(e);hide()
- if(textGesture){
-  textGesture.cancel=true;endTextGesture(textGesture)
- }
- const g=textGesture={id:e.pointerId,ed,x:e.clientX,y:e.clientY,again:!!ed&&ed.isSelected&&focusEditor===ed}
+ cancelTextGesture()
+ const g=textGesture={id:e.pointerId,doc:app.pdfDocument,manager:ui(),ed,x:e.clientX,y:e.clientY,again:!!ed&&ed.isSelected&&focusEditor===ed}
  if(e.isTrusted)$('viewerContainer').setPointerCapture(e.pointerId)
  const index=ed?.pageIndex??(+annotation.closest('.page').dataset.pageNumber-1)
  const editId=ed?.uid||annotation.dataset.annotationId
@@ -2127,6 +2499,7 @@ window.addEventListener('pointerdown',e=>{
  const start=performance.now()
  function getText(){
   if(textGesture!==g)return
+  if(g.doc!==app.pdfDocument||g.manager!==ui()){cancelTextGesture(g);return}
   // A previously saved annotation may be promoted asynchronously; match its
   // own UID, not whichever editor happened to be selected during rendering.
   const current=layer(),chosen=current?.getEditorByUID(editId)
@@ -2143,12 +2516,17 @@ window.addEventListener('pointerdown',e=>{
 for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
  const g=textGesture
  if(!g||g.id!==e.pointerId||g.done)return
- if(textHover(e)){g.cancel=true;g.done=true;endTextGesture(g);return}
- stop(e);g.cancel=type==='pointercancel';g.done=type!=='pointermove'
- if(!g.cancel){g.last=[e.clientX,e.clientY];moveText(g,...g.last)}
+ if(textHover(e)){cancelTextGesture(g);return}
+ stop(e)
+ if(type==='pointercancel'){cancelTextGesture(g);return}
+ g.done=type!=='pointermove'
+ g.last=[e.clientX,e.clientY];moveText(g,...g.last)
  if(g.done&&g.ed)endTextGesture(g)
 },true)
-window.addEventListener('blur',()=>{if(textGesture){textGesture.cancel=true;endTextGesture(textGesture)}})
+window.addEventListener('lostpointercapture',e=>{
+ if(e.target===viewer&&textGesture?.id===e.pointerId&&!textGesture.done)cancelTextGesture()
+},true)
+window.addEventListener('blur',()=>cancelTextGesture())
 $('textTool').onclick=()=>{
  if(cutting)cancelCut()
  if(isText())mouseMode()
@@ -2416,14 +2794,15 @@ async function commitShape(close=false){
    if(Math.hypot(c-a,f-b)>.001)segments.push(new Float32Array([a,b,c,f]))
   }
   if(!segments.length)return
-  const xs=mapped.map(p=>p[0]),ys=mapped.map(p=>p[1]),h=shapeWidth/2
-  const rect=[Math.min(...xs)-h,Math.min(...ys)-h,Math.max(...xs)+h,Math.max(...ys)+h]
   shapeColor=validShapeColor(shapeColor);shapeWidth=validShapeWidth(shapeWidth)
+  const thickness=shapeWidth
+  const xs=mapped.map(p=>p[0]),ys=mapped.map(p=>p[1]),h=thickness/2
+  const rect=[Math.min(...xs)-h,Math.min(...ys)-h,Math.max(...xs)+h,Math.max(...ys)+h]
   const color=colors[shapeColor].slice(1).match(/../g).map(x=>parseInt(x,16))
   const layer=await sessionLayer(d.index)
   if(doc!==app.pdfDocument||manager!==ui())return
   if(!layer?.div?.isConnected||manager.getLayer(d.index)!==layer)throw Error('Die Seite wurde gewechselt.')
-  ed=await layer.deserialize({annotationType:15,color,thickness:shapeWidth,opacity:1,paths:{points:segments},pageIndex:d.index,rect,rotation:0,deleted:false})
+  ed=await layer.deserialize({annotationType:15,color,thickness,opacity:1,paths:{points:segments},pageIndex:d.index,rect,rotation:0,deleted:false})
   if(doc!==app.pdfDocument||manager!==ui())return
   if(!layer.div.isConnected||manager.getLayer(d.index)!==layer)throw Error('Die Seite wurde gewechselt.')
   if(!ed)throw Error('Form konnte nicht erstellt werden.')
@@ -2588,14 +2967,19 @@ function changeStyle(type,value){
 function startObject(e){
  if(!picked||objectDrag)return
  const paths=inkData(picked),c=coordinates(picked)
- objectDrag={ed:picked,paths,c,rect:inkBounds(paths,c),x:e.clientX,y:e.clientY,ctrl:e.ctrlKey,grip:e.target.dataset.grip||'',id:e.pointerId}
+ objectDrag={ed:picked,doc:app.pdfDocument,manager:ui(),scale:app.pdfViewer.currentScale,rotation:app.pdfViewer.pagesRotation,paths,c,rect:inkBounds(paths,c),x:e.clientX,y:e.clientY,grip:e.target.dataset.grip||'',id:e.pointerId}
  objectDrag.preview=previewNodes([picked],boxUI)
  if(e.isTrusted&&!viewer.hasPointerCapture(e.pointerId))viewer.setPointerCapture(e.pointerId)
 }
-function transformObject(x,y,proportional){
+function currentObjectDrag(g){
+ return g.doc===app.pdfDocument&&g.manager===ui()&&g.scale===app.pdfViewer.currentScale&&g.rotation===app.pdfViewer.pagesRotation&&!!g.ed.div?.isConnected&&!g.ed.deleted
+}
+function transformObject(x,y){
  const g=objectDrag,{paths,c,rect:b,grip:k}=g
+ if(!currentObjectDrag(g))return
  let dx=x-g.x,dy=y-g.y
  if(!g.moved&&Math.hypot(dx,dy)<2)return
+ g.last=[x,y]
  if(!k&&!g.final){
   g.moved=true
   g.preview.move(clamp(dx,-b.left,c.el.clientWidth-b.right),clamp(dy,-b.top,c.el.clientHeight-b.bottom),1,0,0)
@@ -2651,27 +3035,46 @@ function transformObject(x,y,proportional){
 }
 function endObject(cancel){
  const g=objectDrag;objectDrag=null;g?.preview?.clear()
- if(!g?.next)return
+ if(!g?.next||g.doc!==app.pdfDocument||g.manager!==ui()||!g.ed.div?.isConnected||g.ed.deleted)return
  const {ed,next,paths}=g
  if(cancel){ed.federPaths(paths);syncPicked();return}
  const apply=p=>{ed.federPaths(p);syncPicked()}
  ed.addCommands({cmd:()=>apply(next),undo:()=>apply(paths),mustExec:false})
  changed();syncPicked()
 }
+function settleObjectDrag(){
+ const g=objectDrag
+ if(!g)return
+ if(!currentObjectDrag(g)){endObject(true);return}
+ // A preview-only move/scale has not updated the editor yet. Settle the
+ // last observed valid sample once; explicit pointercancel remains rollback.
+ try{if(g.last){g.final=true;transformObject(...g.last)}}
+ catch(err){endObject(true);tell(err.message);return}
+ endObject(false)
+}
+function interruptObjectPointer(id=null){
+ const gesture=waiting?.gesture
+ if(gesture&&!gesture.done&&(id===null||gesture.origin.pointerId===id)){gesture.done=true;gesture.cancel=true}
+ if(objectDrag&&(id===null||objectDrag.id===id))settleObjectDrag()
+}
 for(const kind of ['pointermove','pointerup','pointercancel'])window.addEventListener(kind,e=>{
  const g=waiting?.gesture
- if(g?.origin.pointerId===e.pointerId){
+ if(g?.origin.pointerId===e.pointerId&&!g.done){
   stop(e);g.last=e;g.done=kind!=='pointermove'||textHover(e);g.cancel=kind==='pointercancel'||textHover(e)
   return
  }
  if(objectDrag?.id!==e.pointerId)return
  stop(e)
- if(textHover(e)){endObject(true);return}
+ if(!currentObjectDrag(objectDrag)){endObject(true);return}
+ if(textHover(e)){settleObjectDrag();return}
  objectDrag.final=kind==='pointerup'
- if(kind!=='pointercancel')transformObject(e.clientX,e.clientY,e.ctrlKey||objectDrag.ctrl)
+ if(kind!=='pointercancel')transformObject(e.clientX,e.clientY)
  if(kind!=='pointermove')endObject(kind==='pointercancel')
 },true)
-window.addEventListener('blur',()=>endObject(false))
+window.addEventListener('lostpointercapture',e=>{
+ if(e.target===viewer)interruptObjectPointer(e.pointerId)
+},true)
+window.addEventListener('blur',()=>interruptObjectPointer())
 function findObject(e){
  const page=e.target.closest?.('.page')
  if(!page)return
@@ -2705,11 +3108,12 @@ function deleteObject(ed){
 function activateObject(obj,e,context){
  const gesture=!context&&obj.mode===15&&e.button===0&&e.pointerType==='mouse'?{origin:e,last:null,done:false,cancel:false}:null
  if(gesture&&e.isTrusted)viewer.setPointerCapture(e.pointerId)
- const job=waiting={obj,gesture}
+ const job=waiting={obj,gesture,doc:app.pdfDocument,manager:ui()}
  if(app.pdfViewer.annotationEditorMode!==obj.mode)app.pdfViewer.annotationEditorMode={mode:obj.mode,editId:obj.id}
  let attempts=0
  function resolve(){
   if(waiting!==job)return
+  if(job.doc!==app.pdfDocument||job.manager!==ui()){waiting=null;return}
   const layer=ui()?.getLayer(obj.index)
   const ed=layer?.getEditorByUID(obj.id)
   if(!ed||!ed.div?.isConnected||app.pdfViewer.annotationEditorMode!==obj.mode||layer.div.classList.contains('nonEditing')){
@@ -2723,9 +3127,9 @@ function activateObject(obj,e,context){
     const p=gesture.last
     if(!gesture.done||p&&Math.hypot(p.clientX-e.clientX,p.clientY-e.clientY)>=2){
      // The original pointer may already be released while PDF.js loads a saved object.
-     startObject({clientX:e.clientX,clientY:e.clientY,ctrlKey:e.ctrlKey,pointerId:e.pointerId,target:e.target,isTrusted:e.isTrusted&&!gesture.done})
+     startObject({clientX:e.clientX,clientY:e.clientY,pointerId:e.pointerId,target:e.target,isTrusted:e.isTrusted&&!gesture.done})
      if(p&&objectDrag){
-      objectDrag.final=gesture.done;transformObject(p.clientX,p.clientY,p.ctrlKey||e.ctrlKey)
+      objectDrag.final=gesture.done;transformObject(p.clientX,p.clientY)
       if(gesture.done)endObject(false)
      }
     }
@@ -2800,6 +3204,18 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
  document.body.append(dlg)
  const range=$('pdRange'),[all,current,custom]=dlg.querySelectorAll('input[type=radio]')
  let doc,total,chosen,index,task,serial=0
+ let snapshot=null,snapshotDoc=null,snapshotStorage=null,snapshotRev=-1,shownRev=-1
+ function dropSnapshot(){snapshot=snapshotDoc=snapshotStorage=null;snapshotRev=shownRev=-1}
+ function clearPaper(paper){
+  // These are displayed, already completed canvases. Pending render canvases
+  // are released by their own finally block after cancellation/settlement.
+  for(const canvas of paper.querySelectorAll('canvas'))canvas.width=canvas.height=0
+  paper.replaceChildren()
+ }
+ function cancelPreview(){
+  const pending=task;task=null
+  pending?.cancel()
+ }
  function parseRange(){
   const set=new Set()
   for(const piece of range.value.split(',')){
@@ -2812,26 +3228,46 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
   return [...set].sort((a,b)=>a-b)
  }
  async function show(){
-  const id=++serial,n=chosen[index],paper=$('pdPaper')
-  task?.cancel();task=null
+  const id=++serial,n=chosen[index],paper=$('pdPaper'),source=doc
+  const current=()=>serial===id&&dlg.open&&doc===source&&source===app.pdfDocument
+  cancelPreview();shownRev=-1
   $('pdBack').disabled=index===0
   $('pdNext').disabled=index>=chosen.length-1
   $('pdPage').textContent=n?'Seite '+n+' von '+total:''
   $('pdGo').disabled=true
-  paper.replaceChildren()
-  if(!n||doc!==app.pdfDocument)return
+  clearPaper(paper)
+  if(!n||!current())return
+  let canvas=null,renderTask=null,displayed=false
   try{
-   const page=app.pdfViewer.getPageView(n-1)?.pdfPage||await doc.getPage(n)
-   if(serial!==id)return
+   // mouseMode settles any active draft; wait for its queued editor transition
+   // as well, rather than snapshotting partially promoted annotations.
+   await app.pdfViewer.federModeQueue
+   if(!current())return
+   if(ui()&&ui().getMode()!==0)throw Error('Annotation mode is not ready')
+   const page=app.pdfViewer.getPageView(n-1)?.pdfPage||await source.getPage(n)
+   if(!current())return
+   const storage=source.annotationStorage,revision=rev
+   // PDF.js PrintAnnotationStorage serializes and clones the whole document.
+   // Reuse only the same immutable snapshot at the exact same revision.
+   if(!snapshot||snapshotDoc!==source||snapshotStorage!==storage||snapshotRev!==revision){
+    snapshot=storage.print;snapshotDoc=source;snapshotStorage=storage;snapshotRev=revision
+   }
    const rotation=(page.rotate+app.pdfViewer.pagesRotation)%360
    const v=page.getViewport({scale:1,rotation})
    const viewport=page.getViewport({scale:1300/Math.max(v.width,v.height),rotation})
-   const canvas=document.createElement('canvas')
+   canvas=document.createElement('canvas')
    canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
-   task=page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,intent:'print',annotationMode:3,printAnnotationStorage:doc.annotationStorage.print})
-   await task.promise
-   if(serial===id&&dlg.open&&doc===app.pdfDocument){paper.append(canvas);$('pdGo').disabled=false}
-  }catch(e){if(serial===id)paper.textContent='Vorschau nicht verfügbar'}
+   renderTask=task=page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,intent:'print',annotationMode:3,printAnnotationStorage:snapshot})
+   await renderTask.promise
+   if(task===renderTask)task=null
+   if(!current())return
+   if(revision!==rev||storage!==source.annotationStorage){dropSnapshot();void show();return}
+   paper.append(canvas);displayed=true;shownRev=revision;$('pdGo').disabled=false
+  }catch(e){if(current())paper.textContent='Vorschau nicht verfügbar'}
+  finally{
+   if(task===renderTask)task=null
+   if(canvas&&!displayed)canvas.width=canvas.height=0
+  }
  }
  function choose(){
   chosen=all.checked?Array.from({length:total},(_,i)=>i+1):current.checked?[Math.max(1,Math.min(total,app.page))]:parseRange()
@@ -2847,9 +3283,12 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
  $('pdClose').onclick=()=>dlg.close()
  $('pdBack').onclick=()=>{index--;show()}
  $('pdNext').onclick=()=>{index++;show()}
- dlg.onclose=()=>{if(dlg.open)return;serial++;task?.cancel();task=null;$('pdPaper').replaceChildren();doc=null}
+ dlg.onclose=()=>{if(dlg.open)return;serial++;cancelPreview();clearPaper($('pdPaper'));dropSnapshot();doc=null}
  $('pdGo').onclick=()=>{
   if($('pdGo').disabled||!chosen.length||doc!==app.pdfDocument)return
+  // The actual print service takes its own fresh storage snapshot. Do not
+  // send a changed document while the user is looking at an older preview.
+  if(shownRev!==rev||snapshotStorage!==doc.annotationStorage){void show();return}
   window.federPrintPages=all.checked?null:chosen.slice()
   window.federPrintRotation=app.pdfViewer.pagesRotation
   dlg.close()
@@ -2857,8 +3296,10 @@ for(const type of ['scalechanging','rotationchanging','annotationeditorstatescha
  }
  window.print=()=>{
   if(!app.pdfDocument||!app.pdfViewer.printingAllowed||app.printService||document.querySelector('dialog[open]'))return
-  if(cutting||block)return tell('Schließe zuerst die Bearbeitung ab.')
-  mouseMode()
+  if(ui()?.federHasPendingImage)return tell(tr('Das Bild wird noch geladen. Bitte warte kurz.'))
+  if(cutting||block||window.federBusy()||textGesture||composingText)return tell('Schließe zuerst die Bearbeitung ab.')
+  if(ui())mouseMode();else finishEdit()
+  dropSnapshot()
   doc=app.pdfDocument;total=doc.pagesMapper?.pagesNumber??doc.numPages
   $('pdName').textContent=docName||app._docFilename||'PDF'
   current.disabled=custom.disabled=range.disabled=!!doc.isPureXfa
@@ -2936,19 +3377,6 @@ window.addEventListener('pointerdown',e=>{
  textWidthDrag={ed,grip,doc:app.pdfDocument,id:e.pointerId,x:e.clientX,y:e.clientY,old:ed.federWidth||0,initial,scale,vertical,direction,max:Math.max(24,usable/scale-4)}
  if(e.isTrusted)grip.setPointerCapture(e.pointerId)
 },true)
-for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
- const d=textWidthDrag
- if(!d||d.id!==e.pointerId)return
- const hover=textHover(e)||e.type==='pointermove'&&e.pointerType==='pen'&&!(e.buttons&1)
- if(!hover)stop(e)
- const {ed}=d
- const distance=(d.vertical?e.clientY-d.y:e.clientX-d.x)*d.direction
- if(d.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextWidth();return}
- if(type==='pointercancel'){finishTextWidth(true);return}
- if(!hover&&(Math.abs(distance)>=2||ed.federWidth!==d.old))ed.federSetWidth(Math.round(clamp(d.initial+distance/d.scale,24,d.max)*10)/10)
- if(type==='pointermove'&&!hover)return
- finishTextWidth(false,!hover)
-},true)
 window.addEventListener('pointerdown',e=>{
  const grip=e.target.closest?.('.federTextEdge')
  if(!grip||e.button!==0)return
@@ -2960,11 +3388,24 @@ window.addEventListener('pointerdown',e=>{
 function restoreText(ed,point){
  ;[ed.x,ed.y]=point;ed.fixAndSetPosition();ed.translationDone()
 }
+// Width and position drags are mutually exclusive (each start calls
+// settleTextDrags). Share one hot-path listener per pointer event.
 for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
- const g=textMove
- if(!g||g.id!==e.pointerId)return
+ const d=textWidthDrag?.id===e.pointerId?textWidthDrag:null
+ const g=!d&&textMove?.id===e.pointerId?textMove:null
+ if(!d&&!g)return
  const hover=textHover(e)||e.type==='pointermove'&&e.pointerType==='pen'&&!(e.buttons&1)
  if(!hover)stop(e)
+ if(d){
+  const {ed}=d
+  const distance=(d.vertical?e.clientY-d.y:e.clientX-d.x)*d.direction
+  if(d.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextWidth();return}
+  if(type==='pointercancel'){finishTextWidth(true);return}
+  if(!hover&&(Math.abs(distance)>=2||ed.federWidth!==d.old))ed.federSetWidth(Math.round(clamp(d.initial+distance/d.scale,24,d.max)*10)/10)
+  if(type==='pointermove'&&!hover)return
+  finishTextWidth(false,!hover)
+  return
+ }
  const {ed}=g
  if(g.doc!==app.pdfDocument||ed.deleted||!ed.div){finishTextMove();return}
  if(type==='pointercancel'){finishTextMove(true);return}
@@ -3071,7 +3512,7 @@ function bindKeys(){
   if(k==='DELETE'||k==='BACKSPACE'){el.value='';$('keyWarning').textContent='';return}
   if(e.ctrlKey||e.altKey||e.metaKey||!(/^[A-Z0-9]$/).test(k))return
   const conflict=fields.find(other=>other!==el&&other.value===k)
-  if(conflict){$('keyWarning').textContent=k+' ist schon für „'+actions[conflict.dataset.action][0]+'“ belegt.';return}
+  if(conflict){$('keyWarning').textContent=tr('{0} ist schon für „{1}“ belegt.').replace('{0}',k).replace('{1}',tr(actions[conflict.dataset.action][0]));return}
   el.value=k;$('keyWarning').textContent=''
  }
  return ()=>{bindings=Object.fromEntries(fields.map(el=>[el.dataset.action,el.value]));localStorage.federKeys=JSON.stringify(bindings);keyHints()}

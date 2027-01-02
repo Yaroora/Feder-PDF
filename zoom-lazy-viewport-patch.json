@@ -1,0 +1,12 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #layers = [null, null, null, null];\n  constructor(options) {",
+    "new": "  #layers = [null, null, null, null];\n  #federViewport = null;\n  #federViewportScale = null;\n  // A clean offscreen placeholder scales through CSS. Materialize its exact\n  // PageViewport only when another consumer needs coordinates or rendering.\n  get viewport() {\n    if (this.#federViewportScale !== null) {\n      this.#federViewport = this.#federViewport.clone({scale: this.#federViewportScale});\n      this.#federViewportScale = null;\n    }\n    return this.#federViewport;\n  }\n  set viewport(value) {\n    this.#federViewport = value;\n    this.#federViewportScale = null;\n  }\n  constructor(options) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "        this.viewport = this.viewport.clone({scale: scale * PixelsPerInch.PDF_TO_CSS_UNITS});\n        this.outputScale = null;",
+    "new": "        this.#federViewportScale = scale * PixelsPerInch.PDF_TO_CSS_UNITS;\n        this.outputScale = null;"
+  }
+]

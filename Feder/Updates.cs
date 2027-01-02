@@ -42,9 +42,21 @@ internal static class FederUpdates {
         return Parse(System.Text.Encoding.UTF8.GetString(data.ToArray()),Current);
     }
     internal static bool AllowedRedirect(Uri u)=>u.IsAbsoluteUri&&u.Scheme=="https"&&u.IsDefaultPort&&string.IsNullOrEmpty(u.UserInfo)&&(u.Host=="release-assets.githubusercontent.com"||u.Host=="objects.githubusercontent.com");
+    // The successful caller owns the same read-only lease used for the hash.
+    // With FileShare.Read, a writer or replacement cannot change the verified
+    // Windows file before the installer launch boundary.
+    internal static async Task<FileStream?> OpenVerifiedRead(string path,Offer offer,CancellationToken token){
+        var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
+        try{
+            token.ThrowIfCancellationRequested();
+            if(f.Length==offer.Bytes&&Convert.ToHexString(await SHA256.HashDataAsync(f,token)).Equals(offer.Sha256,StringComparison.OrdinalIgnoreCase)){
+                token.ThrowIfCancellationRequested();return f;
+            }
+        }catch{f.Dispose();throw;}
+        f.Dispose();return null;
+    }
     internal static async Task<bool> Verify(string path,Offer offer,CancellationToken token){
-        await using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
-        return f.Length==offer.Bytes&&Convert.ToHexString(await SHA256.HashDataAsync(f,token)).Equals(offer.Sha256,StringComparison.OrdinalIgnoreCase);
+        using var lease=await OpenVerifiedRead(path,offer,token);return lease!=null;
     }
     internal record Transfer(long Written,long Total,bool Verifying);
     internal static Task<string> Download(Offer offer,string root,IProgress<int>? progress,CancellationToken token)=>DownloadCore(offer,root,progress,null,token);
@@ -305,18 +317,27 @@ partial class Desk {
         var installer=pendingUpdate;pendingUpdate=null;
         if(installer!=null&&updateOffer!=null&&string.Equals(updateInstaller,installer,StringComparison.OrdinalIgnoreCase))UpdateReady(true);
     }
-    void LaunchPendingUpdate(){
+#if TEST
+    Action<string>? testLaunchInstaller;
+#endif
+    async Task LaunchPendingUpdate(){
         if(pendingUpdate==null)return;
-        if(updateOffer==null||!string.Equals(pendingUpdate,updateInstaller,StringComparison.OrdinalIgnoreCase))
+        var location=pendingUpdate;var offer=updateOffer;
+        if(offer==null||!string.Equals(location,updateInstaller,StringComparison.OrdinalIgnoreCase))
             throw new IOException(U("Die Prüfsumme stimmt nicht."));
-        // Recheck at the actual launch boundary, after potentially lengthy PDF
-        // saves. The read-only handle prevents writes/deletes until Process.Start.
-        using var installer=new FileStream(pendingUpdate,FileMode.Open,FileAccess.Read,FileShare.Read,131072);
-        if(installer.Length!=updateOffer.Bytes||!Convert.ToHexString(SHA256.HashData(installer)).Equals(updateOffer.Sha256,StringComparison.OrdinalIgnoreCase)){
+        // Recheck after potentially lengthy PDF saves, away from the native UI
+        // thread. Keep the exact verified file handle through Process.Start.
+        using var installer=await Task.Run(()=>FederUpdates.OpenVerifiedRead(location,offer,stop.Token),stop.Token);
+        if(IsDisposed||exiting||!ReferenceEquals(updateOffer,offer)||!string.Equals(pendingUpdate,location,StringComparison.OrdinalIgnoreCase)||!string.Equals(updateInstaller,location,StringComparison.OrdinalIgnoreCase))
+            throw new IOException(U("Die Prüfsumme stimmt nicht."));
+        if(installer==null){
             updateInstaller=null;updateOffer=null;UpdateMessage("error",U("Update-Prüfung nicht erfolgreich."),U("Die Prüfsumme stimmt nicht."),true);
             throw new IOException(U("Die Prüfsumme stimmt nicht."));
         }
-        var info=new ProcessStartInfo(pendingUpdate){UseShellExecute=true};info.ArgumentList.Add("--apply-update");info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+#if TEST
+        if(testLaunchInstaller!=null){testLaunchInstaller(location);pendingUpdate=null;return;}
+#endif
+        var info=new ProcessStartInfo(location){UseShellExecute=true};info.ArgumentList.Add("--apply-update");info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if(Process.Start(info)==null)throw new IOException(U("Der Installer konnte nicht gestartet werden."));pendingUpdate=null;
     }
 }

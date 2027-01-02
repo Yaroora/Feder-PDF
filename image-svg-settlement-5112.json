@@ -1,0 +1,12 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "        const mustRemoveAspectRatioPromise = ImageManager._isSVGFittingCanvas;",
+    "new": "        // Observe the capability probe before starting a FileReader callback.\n        // A rejected probe must settle every waiting image request.\n        const mustRemoveAspectRatio = await ImageManager._isSVGFittingCanvas;"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "          fileReader.onload = async () => {\n            const url = data.svgUrl = fileReader.result;\n            imageElement.src = (await mustRemoveAspectRatioPromise) ? `${url}#svgView(preserveAspectRatio(none))` : url;\n          };",
+    "new": "          fileReader.onload = () => {\n            try {\n              const url = data.svgUrl = fileReader.result;\n              imageElement.src = mustRemoveAspectRatio ? `${url}#svgView(preserveAspectRatio(none))` : url;\n            } catch (reason) {\n              reject(reason);\n            }\n          };"
+  }
+]

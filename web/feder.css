@@ -50,7 +50,7 @@ body{overflow:hidden;--fed-h:52px}
 @media(max-width:950px){#fed button span{display:none}#fed i{margin:0 3px}}
 @media(max-width:640px){#fed strong,#fed i{display:none}#fed button{padding:0 6px}#fed{overflow-x:auto}}
 }
-@media print{#fed,#welcome,#notice,#tools,#cutbar,#cropframe,#sourceBox{display:none!important}}
+@media print{#fed,#welcome,#notice,#federSaveError,#tools,#cutbar,#cropframe,#sourceBox{display:none!important}}
 @media screen{
 .cutting .page,.cutting .page *{cursor:crosshair!important;touch-action:none;user-select:none}
 #cutbar{top:auto;bottom:22px;left:50%;transform:translateX(-50%);display:flex;width:max-content;max-width:96vw;align-items:center;gap:12px;padding:9px 13px}
@@ -110,6 +110,8 @@ body.formatting #fed{height:52px}
 body.start #format{display:none!important}
 .annotationEditorLayer .freeTextEditor .internal[contenteditable=true],.annotationEditorLayer .freeTextEditor .internal[contenteditable=true] *{user-select:text!important;-webkit-user-select:text!important;cursor:text!important}
 .annotationEditorLayer .freeTextEditor .internal :is(b,strong){font-weight:700!important}
+.annotationEditorLayer .freeTextEditor .internal .federNormalWeight{font-weight:400}
+.annotationEditorLayer .freeTextEditor .internal .federNormalItalic{font-style:normal}
 .annotationEditorLayer .freeTextEditor .internal u{text-decoration:underline!important}
 .annotationEditorLayer .freeTextEditor .internal strike{text-decoration:line-through!important}
 #guide{position:fixed;top:42vh;left:20vw;z-index:151;width:min(640px,65vw);height:58px;background:#fffadbc9;border:1px solid #7b7555;border-radius:4px;box-shadow:0 3px 8px #0002;cursor:move;user-select:none;touch-action:none;color:#35413b;text-align:center;font:600 13px "Segoe UI"}
@@ -286,14 +288,13 @@ body.federDrawingThrough .annotationEditorLayer:is(.inkEditing,.highlightEditing
  }
  #viewerContainer.rotatedFlow #viewer>.page {
   flex:none;
-  /* Only the document edges need extra room for centering. */
-  --flow-edge:calc((var(--flow-height) - var(--flow-page-height)) / 2 - 9px);
  }
+ /* Only the actual document edges consume this centering calculation. */
  #viewerContainer.rotatedFlow #viewer>.page:nth-child(1 of .page) {
-  margin-block-start:max(1px,var(--flow-edge));
+  margin-block-start:max(1px,calc((var(--flow-height) - var(--flow-page-height)) / 2 - 9px));
  }
  #viewerContainer.rotatedFlow #viewer>.page:nth-last-child(1 of .page) {
-  margin-block-end:max(0px,var(--flow-edge));
+  margin-block-end:max(0px,calc((var(--flow-height) - var(--flow-page-height)) / 2 - 9px));
  }
 }
 @media screen {

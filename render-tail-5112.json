@@ -1,0 +1,52 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "  #layerProperties = null;\n  #needsRestrictedScaling = false;",
+    "new": "  #layerProperties = null;\n  // A raster can finish before its asynchronous DOM layers. Reset/cancel\n  // invalidate that continuation even if the same page has rendered again.\n  #federRenderEpoch = 0;\n  #needsRestrictedScaling = false;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    cancelExtraDelay = 0\n  } = {}) {\n    super.cancelRendering({\n      cancelExtraDelay\n    });\n    if (this.textLayer &&",
+    "new": "    cancelExtraDelay = 0\n  } = {}) {\n    this.#federRenderEpoch++;\n    super.cancelRendering({\n      cancelExtraDelay\n    });\n    if (this.textLayer &&"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      throw new Error(\"pdfPage is not loaded\");\n    }\n    this.renderingState = RenderingStates.RUNNING;\n    const canvasWrapper = this._ensureCanvasWrapper();",
+    "new": "      throw new Error(\"pdfPage is not loaded\");\n    }\n    const epoch = ++this.#federRenderEpoch;\n    const current = () => epoch === this.#federRenderEpoch &&\n      this.pdfPage === pdfPage && this.renderingState === RenderingStates.FINISHED;\n    this.renderingState = RenderingStates.RUNNING;\n    const canvasWrapper = this._ensureCanvasWrapper();"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    }).then(async () => {\n      if (this.renderingState !== RenderingStates.FINISHED) {\n        return;\n      }\n      this.structTreeLayer ||= new StructTreeLayerBuilder(pdfPage, viewport.rawDims);\n      const textLayerPromise = this.textLayer ? this.#renderTextLayer() : null;\n      if (this.annotationLayer) {\n        await this.#renderAnnotationLayer(textLayerPromise);\n      }\n      this.drawLayer ||= new DrawLayerBuilder({",
+    "new": "    }).then(async () => {\n      if (!current()) {\n        return;\n      }\n      this.structTreeLayer ||= new StructTreeLayerBuilder(pdfPage, viewport.rawDims);\n      const textLayerPromise = this.textLayer ? this.#renderTextLayer() : null;\n      if (this.annotationLayer) {\n        await this.#renderAnnotationLayer(textLayerPromise);\n      }\n      if (!current()) {\n        return;\n      }\n      this.drawLayer ||= new DrawLayerBuilder({"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      await this.#renderDrawLayer();\n      this.drawLayer.setParent(canvasWrapper);\n      const {",
+    "new": "      await this.#renderDrawLayer();\n      if (!current()) {\n        return;\n      }\n      this.drawLayer.setParent(canvasWrapper);\n      const {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    await this.annotationEditorLayer.render(parameters);\n    this.show();\n  }\n  update(viewport) {",
+    "new": "    await this.annotationEditorLayer.render(parameters);\n    if (!this._cancelled) {\n      this.show();\n    }\n  }\n  update(viewport) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      optionalContentConfig\n    });\n    this.#annotations = annotations;\n    if (this.linkService.isInPresentationMode) {",
+    "new": "      optionalContentConfig\n    });\n    if (this._cancelled) {\n      return;\n    }\n    this.#annotations = annotations;\n    if (this.linkService.isInPresentationMode) {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      await this.annotationLayer.render({\n        viewport: this.viewport,\n        intent: \"display\",\n        structTreeLayer: this.structTreeLayer,\n        optionalContentConfigPromise: this._optionalContentConfigPromise\n      });\n    } catch (ex) {\n      console.error(\"#renderAnnotationLayer:\", ex);\n      error = ex;\n    } finally {\n      this.#dispatchLayerRendered(\"annotationlayerrendered\", error);\n    }\n    if (this.#enableAutoLinking",
+    "new": "      await annotationLayer.render({\n        viewport: this.viewport,\n        intent: \"display\",\n        structTreeLayer: this.structTreeLayer,\n        optionalContentConfigPromise: this._optionalContentConfigPromise\n      });\n    } catch (ex) {\n      if (annotationLayer !== this.annotationLayer) {\n        return;\n      }\n      console.error(\"#renderAnnotationLayer:\", ex);\n      error = ex;\n    }\n    if (annotationLayer !== this.annotationLayer) {\n      return;\n    }\n    this.#dispatchLayerRendered(\"annotationlayerrendered\", error);\n    if (this.#enableAutoLinking"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #renderAnnotationEditorLayer() {\n    let error = null;\n    try {\n      await this.annotationEditorLayer.render({\n        viewport: this.viewport,\n        intent: \"display\"\n      });\n    } catch (ex) {\n      console.error(\"#renderAnnotationEditorLayer:\", ex);\n      error = ex;\n    } finally {\n      this.#dispatchLayerRendered(\"annotationeditorlayerrendered\", error);\n    }\n  }",
+    "new": "  async #renderAnnotationEditorLayer() {\n    const { annotationEditorLayer } = this;\n    let error = null;\n    try {\n      await annotationEditorLayer.render({\n        viewport: this.viewport,\n        intent: \"display\"\n      });\n    } catch (ex) {\n      if (annotationEditorLayer !== this.annotationEditorLayer) {\n        return;\n      }\n      console.error(\"#renderAnnotationEditorLayer:\", ex);\n      error = ex;\n    }\n    if (annotationEditorLayer === this.annotationEditorLayer) {\n      this.#dispatchLayerRendered(\"annotationeditorlayerrendered\", error);\n    }\n  }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async #renderTextLayer() {\n    let error = null;\n    try {\n      await this.textLayer.render({\n        viewport: this.viewport,\n        images: this.imageCoordinates ? new TextLayerImages(this.imagesRightClickMinSize, this.imageCoordinates, this.viewport, () => this.canvas) : null\n      });\n    } catch (ex) {\n      if (ex instanceof AbortException) {\n        return true;\n      }\n      console.error(\"#renderTextLayer:\", ex);\n      error = ex;\n    }\n    this.#dispatchLayerRendered(\"textlayerrendered\", error);\n    this.#renderStructTreeLayer();\n    return false;\n  }\n  async #renderStructTreeLayer() {\n    const treeDom = await this.structTreeLayer?.render();\n    if (treeDom) {",
+    "new": "  async #renderTextLayer() {\n    const { textLayer } = this;\n    let error = null;\n    try {\n      await textLayer.render({\n        viewport: this.viewport,\n        images: this.imageCoordinates ? new TextLayerImages(this.imagesRightClickMinSize, this.imageCoordinates, this.viewport, () => this.canvas) : null\n      });\n    } catch (ex) {\n      if (ex instanceof AbortException || textLayer !== this.textLayer) {\n        return true;\n      }\n      console.error(\"#renderTextLayer:\", ex);\n      error = ex;\n    }\n    if (textLayer !== this.textLayer) {\n      return true;\n    }\n    this.#dispatchLayerRendered(\"textlayerrendered\", error);\n    this.#renderStructTreeLayer();\n    return false;\n  }\n  async #renderStructTreeLayer() {\n    const { structTreeLayer } = this;\n    const treeDom = await structTreeLayer?.render();\n    if (structTreeLayer !== this.structTreeLayer) {\n      return;\n    }\n    if (treeDom) {"
+  }
+]

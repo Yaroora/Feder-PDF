@@ -1,0 +1,17 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  get imageManager() {\n    return shadow(this, \"imageManager\", new ImageManager());\n  }",
+    "new": "  get federHasPendingImage() {\n    for (const editor of this.#allEditors.values()) {\n      if (editor.editorType === \"stamp\" && editor.federPendingImage) {\n        return true;\n      }\n    }\n    return false;\n  }\n  get imageManager() {\n    return shadow(this, \"imageManager\", new ImageManager());\n  }"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  isEmpty() {\n    return !(this.#bitmapPromise || this.#bitmap || this.#bitmapUrl || this.#bitmapFile || this.#bitmapId || this.#missingCanvas);\n  }",
+    "new": "  get federPendingImage() {\n    return !this.annotationElementId && !this.deleted && !this.#bitmap &&\n      !!(this.#bitmapPromise || this.#bitmapFile || this.#bitmapUrl || this.#bitmapId);\n  }\n  isEmpty() {\n    return !(this.#bitmapPromise || this.#bitmap || this.#bitmapUrl || this.#bitmapFile || this.#bitmapId || this.#missingCanvas);\n  }"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  serialize(isForCopying = false, context = null) {\n    if (this.isEmpty()) {\n      return null;\n    }\n    if (this.deleted) {\n      return this.serializeDeleted();\n    }\n    const serialized = Object.assign(super.serialize(isForCopying), {\n      bitmapId: this.#bitmapId,",
+    "new": "  serialize(isForCopying = false, context = null) {\n    if (this.federPendingImage) {\n      // Display's modified-ID query needs no bitmap. Actual storage snapshots\n      // or clipboard copies must fail closed until the new image has decoded.\n      if (isForCopying || context !== null) {\n        throw new Error(\"Das Bild wird noch geladen. Bitte warte kurz.\");\n      }\n      return null;\n    }\n    if (this.isEmpty()) {\n      return null;\n    }\n    if (this.deleted) {\n      return this.serializeDeleted();\n    }\n    const serialized = Object.assign(super.serialize(isForCopying), {\n      bitmapId: this.#bitmapId,"
+  }
+]

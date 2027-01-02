@@ -1,0 +1,17 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "  async getAllText(interruptSignal = null) {\n    const texts = [];\n    const buffer = [];\n    for (let pageNum = 1, pagesCount = this.pdfDocument.numPages; pageNum <= pagesCount; ++pageNum) {\n      if (interruptSignal?.aborted) {\n        return null;\n      }\n      buffer.length = 0;\n      const page = await this.pdfDocument.getPage(pageNum);\n      const {\n        items\n      } = await page.getTextContent();\n      for (const item of items) {\n        if (item.str) {\n          buffer.push(item.str);\n        }\n        if (item.hasEOL) {\n          buffer.push(\"\\n\");\n        }\n      }\n      texts.push(removeNullCharacters(buffer.join(\"\")));\n    }\n    return texts.join(\"\\n\");\n  }\n",
+    "new": "  async getAllText(interruptSignal = null) {\n    const pdfDocument = this.pdfDocument;\n    const obsolete = () => !pdfDocument || interruptSignal?.aborted || this.pdfDocument !== pdfDocument;\n    if (obsolete()) return null;\n    const texts = [];\n    const buffer = [];\n    try {\n      for (let pageNum = 1, pagesCount = pdfDocument.numPages; pageNum <= pagesCount; ++pageNum) {\n        if (obsolete()) return null;\n        buffer.length = 0;\n        const page = await pdfDocument.getPage(pageNum);\n        if (obsolete()) return null;\n        const { items } = await page.getTextContent();\n        if (obsolete()) return null;\n        for (const item of items) {\n          if (item.str) {\n            buffer.push(item.str);\n          }\n          if (item.hasEOL) {\n            buffer.push(\"\\n\");\n          }\n        }\n        texts.push(removeNullCharacters(buffer.join(\"\")));\n      }\n      return obsolete() ? null : texts.join(\"\\n\");\n    } catch (reason) {\n      // Closing/replacing the document can reject the in-flight worker read.\n      // It is cancellation, not a successful extraction or an active-doc error.\n      if (obsolete()) return null;\n      throw reason;\n    }\n  }\n"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.#copyAllInProgress = true;\n      const {\n        classList\n      } = this.viewer;",
+    "new": "      this.#copyAllInProgress = true;\n      const pdfDocument = this.pdfDocument;\n      const {\n        classList\n      } = this.viewer;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "      this.getAllText(interruptAC.signal).then(async text => {\n        if (text !== null) {\n          await navigator.clipboard.writeText(text);",
+    "new": "      this.getAllText(interruptAC.signal).then(async text => {\n        if (text !== null && !interruptAC.signal.aborted && this.pdfDocument === pdfDocument) {\n          await navigator.clipboard.writeText(text);"
+  }
+]

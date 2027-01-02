@@ -1,0 +1,27 @@
+[
+  {
+    "file": "web/feder.js",
+    "old": " const d=structuredClone(source)\n if(d.annotationType===3){",
+    "new": " const d=structuredClone(source)\n // Real Stamp copies always carry their serialized local image data URL.\n // A missing URL must never fall through to the Stamp file chooser.\n if(d.annotationType===13&&(typeof d.bitmapUrl!=='string'||!/^data:image\\//.test(d.bitmapUrl)))throw Error('Keine g\u00fcltige Auswahl.')\n if(d.annotationType===3){"
+  },
+  {
+    "file": "web/feder.js",
+    "old": "  for(const d of mapped){\n   const ed=await layer.deserialize(d)\n   if(ed){ed.isClone=true;ed.federBatch=true;added.push(ed)}",
+    "new": "  for(const d of mapped){\n   // Batch Stamp deserialization must finish decoding before attaching any\n   // member of the compound operation.\n   if(d.annotationType===13)d.federBatch=true\n   const ed=await layer.deserialize(d)\n   if(ed){ed.isClone=true;ed.federBatch=true;added.push(ed)}"
+  },
+  {
+    "file": "web/feder.js",
+    "old": "  for(const ed of added)if(!ed.isAttachedToDOM&&ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}\n  batchBusy--\n }\n}\nfunction selectedItems()",
+    "new": "  for(const ed of added)if(!ed.isAttachedToDOM){\n   try{ed.federDiscardDetached?.()}catch{}\n   if(ed._drawId!=null)try{ed.parent?.drawLayer?.remove(ed._drawId)}catch{}\n  }\n  batchBusy--\n }\n}\nfunction selectedItems()"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "  remove() {\n    if (this.#bitmapId) {\n      this.#bitmap = null;\n      this._uiManager.imageManager.deleteId(this.#bitmapId);",
+    "new": "  // A batch-decoded but unattached Stamp owns one ImageManager reference.\n  // Ordinary remove clears #bitmap, so rollback cannot release it twice.\n  federDiscardDetached() {\n    if (this.isAttachedToDOM || !this.federBatch || !this.#bitmapId || !this.#bitmap) return;\n    const id=this.#bitmapId;\n    this.#bitmapId=null;this.#bitmap=null;this.#bitmapUrl=null;\n    this._uiManager.imageManager.deleteId(id);\n  }\n  remove() {\n    if (this.#bitmapId) {\n      this.#bitmap = null;\n      this._uiManager.imageManager.deleteId(this.#bitmapId);"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    if (missingCanvas) {\n      uiManager.addMissingCanvas(data.id, editor);\n      editor.#missingCanvas = true;\n    } else if (bitmapId && uiManager.imageManager.isValidId(bitmapId)) {\n      editor.#bitmapId = bitmapId;\n      if (bitmap) {\n        editor.#bitmap = bitmap;\n      }\n    } else {\n      editor.#bitmapUrl = bitmapUrl;\n    }\n    editor.#isSvg = isSvg;\n    const [parentWidth, parentHeight] = editor.pageDimensions;\n    editor.width = (rect[2] - rect[0]) / parentWidth;\n    editor.height = (rect[3] - rect[1]) / parentHeight;\n    if (accessibilityData) {\n      editor.altTextData = accessibilityData;\n    }\n    editor._initialData = initialData;\n    if (data.comment) {\n      editor.setCommentData(data);\n    }\n    editor.#hasBeenAddedInUndoStack = !!initialData;\n    return editor;",
+    "new": "    let prepared=null;\n    try {\n      if (data.federBatch===true) {\n        // The batch owns this exact decoded image reference before any editor\n        // enters the layer or command history. Never open a chooser for paste.\n        if(typeof bitmapUrl!==\"string\"||!/^data:image\\//.test(bitmapUrl))throw new Error(\"Keine g\u00fcltige Auswahl.\");\n        prepared=await uiManager.imageManager.getFromUrl(bitmapUrl);\n        if(!prepared?.bitmap||!prepared.id)throw new Error(\"Bild konnte nicht \u00fcbernommen werden.\");\n        editor.#bitmapId=prepared.id;editor.#bitmap=prepared.bitmap;\n        editor.federBatch=true;\n      } else if (missingCanvas) {\n        uiManager.addMissingCanvas(data.id, editor);\n        editor.#missingCanvas = true;\n      } else if (bitmapId && uiManager.imageManager.isValidId(bitmapId)) {\n        editor.#bitmapId = bitmapId;\n        if (bitmap) {\n          editor.#bitmap = bitmap;\n        }\n      } else {\n        editor.#bitmapUrl = bitmapUrl;\n      }\n      editor.#isSvg = prepared?.isSvg ?? isSvg;\n      const [parentWidth, parentHeight] = editor.pageDimensions;\n      editor.width = (rect[2] - rect[0]) / parentWidth;\n      editor.height = (rect[3] - rect[1]) / parentHeight;\n      if (accessibilityData) {\n        editor.altTextData = accessibilityData;\n      }\n      editor._initialData = initialData;\n      if (data.comment) {\n        editor.setCommentData(data);\n      }\n      editor.#hasBeenAddedInUndoStack = !!initialData || data.federBatch===true;\n      return editor;\n    } catch(error) {\n      if(prepared?.bitmap&&prepared.id)uiManager.imageManager.deleteId(prepared.id);\n      throw error;\n    }"
+  }
+]

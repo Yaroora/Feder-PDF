@@ -122,7 +122,7 @@ partial class FederWindow {
         holdBeforeRestoreValidation=()=>continueRestore.Task;
         try{
             var restoreTicket=Ticket();
-            approvedRestore=new RestoreApproval(restoreTicket,path,baseline!,brokenName);
+            approvedRestore=new RestoreApproval(restoreTicket,path,baseline!,brokenName,Hash(broken));
             // The JS wrapper must own and restore the exact prior inert state.
             await Run("document.body.inert=true");
             Reply(new{action="restore-approved",ticket=restoreTicket,id=brokenName});

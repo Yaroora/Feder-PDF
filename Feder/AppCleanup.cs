@@ -14,7 +14,7 @@ internal static class AppCleanup {
     private static string Full(string p)=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
     private static string Parent(string p)=>Path.GetDirectoryName(p) ?? "";
     private static bool IsGuid(string s)=>Guid.TryParseExact(s,"D",out _) || Guid.TryParseExact(s,"N",out _);
-    private static bool SafePath(string p,bool directory) {
+    internal static bool SafePath(string p,bool directory) {
         try {
             for(string? at=p; at!=null; at=Path.GetDirectoryName(at)) {
                 var attrs=File.GetAttributes(at);

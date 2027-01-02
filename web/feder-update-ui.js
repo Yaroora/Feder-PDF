@@ -59,11 +59,43 @@ const footer = $('federUpdateFooter');
 const progress = $('federUpdateProgress');
 const track = $('federUpdateTrack');
 const title = $('federUpdateTitle');
+const version = $('federUpdateVersion'), description = $('federUpdateDescription');
+const skipRow = $('federUpdateSkipRow'), skipLabel = $('federUpdateSkipLabel');
+const fill = $('federUpdateFill'), percentage = $('federUpdatePercent'), bytes = $('federUpdateBytes');
+const indicatorText = $('federUpdateIndicatorText'), indicatorIcon = indicator.querySelector('.fupdate-indicator-icon');
 let model = null;
 let localSkip = false;
 let pending = '';
 let visibilityOverride = null;
+let returnFocus = null, activationKey = null;
 const string = value => typeof value === 'string' ? value : '';
+const usableFocus = el => !!el?.isConnected && !el.disabled && !el.closest('[hidden],[inert]') && el.getClientRects().length > 0 && typeof el.focus === 'function';
+shell.addEventListener('focusin', event => {
+  const previous = event.relatedTarget;
+  // Closing a transient modal can restore focus here from a discarded modal
+  // button. Keep the actual previous viewer control instead of replacing it.
+  if (usableFocus(previous) && !shell.contains(previous) && previous !== document.body &&
+      previous !== document.documentElement && !previous.closest('dialog')) returnFocus = previous;
+});
+function captureFocus() {
+  const element = document.activeElement;
+  return shell.contains(element) ? {element, action:element.dataset.action} : null;
+}
+function settleFocus(focus) {
+  if (!focus) return; // background updates must never focus the card
+  const current = document.activeElement;
+  if (current && current !== document.body && current !== document.documentElement && !shell.contains(current)) return;
+  const previous = focus.element;
+  // An existing primary button may suddenly mean Restart after progress.
+  // Retain focus only if the actual action has not changed underneath it.
+  if (usableFocus(previous) && previous.dataset.action === focus.action) {
+    if (current !== previous) previous.focus({preventScroll:true});
+    return;
+  }
+  const next = !panel.hidden ? close : !indicator.hidden ? indicator : usableFocus(returnFocus) ? returnFocus : document.getElementById('prefs');
+  if (shell.hidden) returnFocus = null;
+  if (usableFocus(next)) next.focus({preventScroll:true});
+}
 function write(node, value) {
   if (node.textContent !== value) node.textContent = value;
 }
@@ -79,8 +111,10 @@ function styleAction(node, action, label) {
   node.disabled = pending === action && !!action;
 }
 function render() {
+  const focus = captureFocus();
   if (!model || !phases.has(model.kind) || model.kind === 'idle') {
     shell.hidden = true; panel.hidden = true; indicator.hidden = true;
+    if (focus) settleFocus(focus); else returnFocus = null;
     return;
   }
   const kind = model.kind;
@@ -93,12 +127,12 @@ function render() {
   // Closing a transfer hides only its UI. Cancellation is always explicit.
   close.title = closeAction === 'hide' ? string(model.hideLabel) || tr('hide') : tr('close');
   close.setAttribute('aria-label', close.title);
-  showText($('federUpdateVersion'), model.version);
-  showText($('federUpdateDescription'), model.description);
-  $('federUpdateSkipRow').hidden = kind !== 'offer';
+  showText(version, model.version);
+  showText(description, model.description);
+  skipRow.hidden = kind !== 'offer';
   if (kind === 'offer') {
     skip.checked = localSkip;
-    write($('federUpdateSkipLabel'), string(model.skipLabel) || tr('skip'));
+    write(skipLabel, string(model.skipLabel) || tr('skip'));
   }
   const percentValue = typeof model.percent === 'number' && Number.isFinite(model.percent) ? Math.max(0,Math.min(100,model.percent)) : null;
   // Do not display an invented percentage or animate beyond the host's value.
@@ -106,16 +140,16 @@ function render() {
   progress.hidden = !actual;
   if (actual) {
     const percent = Math.floor(percentValue);
-    $('federUpdateFill').style.width = percentValue + '%';
-    write($('federUpdatePercent'), percent + '%');
+    fill.style.width = percentValue + '%';
+    write(percentage, percent + '%');
     track.setAttribute('aria-valuenow', String(percent));
     track.setAttribute('aria-label', tr('progress'));
-    showText($('federUpdateBytes'), model.bytesText);
+    showText(bytes, model.bytesText);
   } else {
-    $('federUpdateFill').style.width = '0';
-    write($('federUpdatePercent'), '');
+    fill.style.width = '0';
+    write(percentage, '');
     track.removeAttribute('aria-valuenow');
-    $('federUpdateBytes').hidden = true;
+    bytes.hidden = true;
   }
   if (kind === 'offer') {
     styleAction(secondary,'later',model.secondary);
@@ -135,8 +169,12 @@ function render() {
   const displayIndicator = !open && (ongoing.has(kind) || (model.indicator !== false && !!model.indicator));
   const indicatorCaption = string(model.indicator) || caption;
   if (displayIndicator) {
-    write($('federUpdateIndicatorText'), indicatorCaption);
-    indicator.querySelector('.fupdate-indicator-icon').innerHTML = kind === 'ready' ? readyIcon : downloadIcon;
+    write(indicatorText, indicatorCaption);
+    const iconKind = kind === 'ready' ? 'ready' : 'download';
+    if (indicatorIcon.dataset.kind !== iconKind) {
+      indicatorIcon.innerHTML = iconKind === 'ready' ? readyIcon : downloadIcon;
+      indicatorIcon.dataset.kind = iconKind;
+    }
     indicator.title = tr('show') + ': ' + indicatorCaption;
     indicator.setAttribute('aria-label', indicator.title);
     indicator.dataset.kind = kind;
@@ -144,6 +182,7 @@ function render() {
   panel.hidden = !open;
   indicator.hidden = !displayIndicator;
   shell.hidden = !open && !displayIndicator;
+  settleFocus(focus);
 }
 function apply(next, authoritative = false) {
   if (!next || typeof next !== 'object' || !phases.has(next.kind)) return;
@@ -181,6 +220,7 @@ function act(action) {
   if (!allowed.includes(action) || pending === action) return;
   localSkip = kind === 'offer' ? skip.checked : localSkip;
   const payload = {id:model.id,action,skip:localSkip};
+  const before = {model,open:model.open,indicator:model.indicator,pending,visibilityOverride,focus:captureFocus()};
   // Do not wait for the asynchronous native handler to un-obstruct the work area.
   if (['later','hide','dismiss'].includes(action)) {
     model.open = false;
@@ -192,11 +232,21 @@ function act(action) {
   }
   pending = action;
   render();
+  const optimisticFocus = document.activeElement;
   try {
-    globalThis.chrome?.webview?.postMessage('federUpdate:' + JSON.stringify(payload));
+    const bridge = globalThis.chrome?.webview;
+    if (typeof bridge?.postMessage !== 'function') throw Error('Update bridge unavailable.');
+    bridge.postMessage('federUpdate:' + JSON.stringify(payload));
   } catch {
-    pending = '';
-    render();
+    // A failed bridge call has no host acknowledgment. Undo only our own
+    // optimistic state, never a newer authoritative model received meanwhile.
+    if (model === before.model) {
+      model.open = before.open; model.indicator = before.indicator;
+      pending = before.pending; visibilityOverride = before.visibilityOverride;
+      const canRestore = document.activeElement === optimisticFocus;
+      render();
+      if (canRestore && before.focus && usableFocus(before.focus.element)) before.focus.element.focus({preventScroll:true});
+    }
   }
 }
 close.addEventListener('click', () => act(close.dataset.action));
@@ -207,14 +257,36 @@ indicator.addEventListener('click', () => {
 });
 // A focused updater control must never run PDF editing shortcuts. The card
 // remains non-modal: keys elsewhere still reach the viewer normally.
+window.addEventListener('federactivation', event => {
+  if (event.detail?.key !== activationKey) return;
+  if (event.detail.release) activationKey = null;
+  event.preventDefault();
+});
 window.addEventListener('keydown', event => {
-  if (!shell.contains(event.target)) return;
+  if (!shell.contains(event.target)) {
+    // A held activation key may outlive the control it hid. Never repeat it
+    // on the returned document or on a newly enabled Restart action.
+    if (event.key === activationKey) {event.preventDefault();event.stopImmediatePropagation();}
+    return;
+  }
   event.stopImmediatePropagation();
+  if (event.isComposing) return;
   if (event.key === 'Escape' && !panel.hidden) {
     event.preventDefault();
-    act(close.dataset.action);
+    if (!event.repeat && activationKey !== event.key) {activationKey = event.key;act(close.dataset.action);}
+    return;
+  }
+  if (event.target instanceof HTMLButtonElement && document.activeElement === event.target && !event.target.disabled &&
+      !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && ['Enter',' '].includes(event.key)) {
+    event.preventDefault();
+    if (!event.repeat && activationKey !== event.key) {activationKey = event.key;event.target.click();}
   }
 }, true);
+window.addEventListener('keyup', event => {
+  if (event.key !== activationKey) {if (shell.contains(event.target))event.stopImmediatePropagation();return;}
+  activationKey = null;event.preventDefault();event.stopImmediatePropagation();
+}, true);
+window.addEventListener('blur', () => {activationKey = null;});
 skip.addEventListener('change', () => { localSkip = skip.checked; });
 globalThis.chrome?.webview?.addEventListener('message', event => {
   if (event.data?.action === 'federUpdateUI') apply(event.data.model,event.data.authoritative === true);

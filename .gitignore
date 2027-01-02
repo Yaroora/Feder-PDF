@@ -17,3 +17,5 @@ web/standard_fonts/
 web/wasm/
 web/images/
 web/viewer.*
+web/debugger.css
+web/debugger.mjs

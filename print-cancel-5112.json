@@ -1,0 +1,47 @@
+[
+  {
+    "file": "web/viewer.mjs",
+    "old": "  const scratchCanvas = activeService.scratchCanvas;\n  const PRINT_UNITS = printResolution / PixelsPerInch.PDF;",
+    "new": "  activeServiceOnEntry.throwIfInactive();\n  const scratchCanvas = activeServiceOnEntry.scratchCanvas;\n  const PRINT_UNITS = printResolution / PixelsPerInch.PDF;"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "  return Promise.all([activeServiceOnEntry.federPageViews?.[activeServiceOnEntry.currentPage]||pdfDocument.getPage(pageNumber), printAnnotationStoragePromise]).then(function ([pdfPage, printAnnotationStorage]) {\n    const renderContext = {",
+    "new": "  return Promise.all([activeServiceOnEntry.federPageViews?.[activeServiceOnEntry.currentPage]||pdfDocument.getPage(pageNumber), printAnnotationStoragePromise]).then(function ([pdfPage, printAnnotationStorage]) {\n    // Cancellation while page/annotation data loads must not start old raster work.\n    activeServiceOnEntry.throwIfInactive();\n    const renderContext = {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    const renderTask = pdfPage.render(renderContext);\n    return renderTask.promise.catch(reason => {\n      if (!(reason instanceof RenderingCancelledException)) {\n        console.error(reason);\n      }\n      throw reason;\n    });\n  });\n}\nclass PDFPrintService {",
+    "new": "    const renderTask = activeServiceOnEntry._federRenderTask = pdfPage.render(renderContext);\n    return renderTask.promise.catch(reason => {\n      if (!(reason instanceof RenderingCancelledException)) {\n        console.error(reason);\n      }\n      throw reason;\n    }).finally(() => {\n      if (activeServiceOnEntry._federRenderTask === renderTask) {\n        activeServiceOnEntry._federRenderTask = null;\n      }\n    });\n  });\n}\nclass PDFPrintService {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    this.currentPage = -1;\n    this.scratchCanvas = document.createElement(\"canvas\");\n  }\n  layout() {",
+    "new": "    this.currentPage = -1;\n    this.scratchCanvas = document.createElement(\"canvas\");\n    this._federRenderTask = null;\n    this._federCancelImage = null;\n  }\n  layout() {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (activeService !== this) {\n      return;\n    }\n    this.printContainer.textContent = \"\";\n    const body = document.querySelector(\"body\");",
+    "new": "    if (activeService !== this) {\n      return;\n    }\n    this._federRenderTask?.cancel();\n    this._federRenderTask = null;\n    this._federCancelImage?.();\n    this._federCancelImage = null;\n    this.printContainer.textContent = \"\";\n    const body = document.querySelector(\"body\");"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    ensureOverlay().then(function () {\n      overlayManager.closeIfActive(dialog);\n    });\n  }\n  renderPages() {",
+    "new": "    ensureOverlay().then(function () {\n      if (!activeService) {\n        overlayManager.closeIfActive(dialog);\n      }\n    });\n  }\n  async renderPages() {"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    if (this.pdfDocument.isPureXfa) {\n      getXfaHtmlForPrinting(this.printContainer, this.pdfDocument);\n      return Promise.resolve();\n    }\n    const pageCount = this.pagesOverview.length;\n    const renderNextPage = (resolve, reject) => {\n      this.throwIfInactive();\n      if (++this.currentPage >= pageCount) {\n        renderProgress(pageCount, pageCount);\n        resolve();\n        return;\n      }\n      const index = this.currentPage;\n      renderProgress(index, pageCount);\n      renderPage(this, this.pdfDocument, this.federPages?.[index] ?? index + 1, this.pagesOverview[index], this._printResolution, this._optionalContentConfigPromise, this._printAnnotationStoragePromise).then(this.useRenderedPage.bind(this)).then(function () {\n        renderNextPage(resolve, reject);\n      }, reject);\n    };\n    return new Promise(renderNextPage);\n  }",
+    "new": "    this.throwIfInactive();\n    if (this.pdfDocument.isPureXfa) {\n      getXfaHtmlForPrinting(this.printContainer, this.pdfDocument);\n      return;\n    }\n    const pageCount = this.pagesOverview.length;\n    // Await each stage in the same promise. Cancellation between pages must\n    // reject this job rather than throw in an unobserved recursive callback.\n    while (++this.currentPage < pageCount) {\n      this.throwIfInactive();\n      const index = this.currentPage;\n      renderProgress(index, pageCount);\n      await renderPage(this, this.pdfDocument, this.federPages?.[index] ?? index + 1, this.pagesOverview[index], this._printResolution, this._optionalContentConfigPromise, this._printAnnotationStoragePromise);\n      await this.useRenderedPage();\n    }\n    this.throwIfInactive();\n    renderProgress(pageCount, pageCount);\n  }"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    const img = document.createElement(\"img\");\n    this.scratchCanvas.toBlob(blob => {\n      const blobURL = URL.createObjectURL(blob);\n      img.src = blobURL;\n      (this._blobURLs ??= []).push(blobURL);\n    });\n    const wrapper = document.createElement(\"div\");",
+    "new": "    const img = document.createElement(\"img\");\n    const wrapper = document.createElement(\"div\");"
+  },
+  {
+    "file": "web/viewer.mjs",
+    "old": "    img.onload = resolve;\n    img.onerror = reject;\n    promise.catch(() => {});\n    return promise;\n  }\n  performPrint() {",
+    "new": "    let settled = false;\n    const finish = error => {\n      if (settled) {\n        return;\n      }\n      settled = true;\n      if (this._federCancelImage === cancel) {\n        this._federCancelImage = null;\n      }\n      img.onload = img.onerror = null;\n      if (error) {\n        reject(error);\n      } else {\n        resolve();\n      }\n    };\n    const cancel = () => finish(new Error(\"This print request was cancelled or completed.\"));\n    this._federCancelImage = cancel;\n    img.onload = () => finish();\n    img.onerror = () => finish(new Error(\"Unable to load rendered print page.\"));\n    try {\n      this.scratchCanvas.toBlob(blob => {\n        if (settled) {\n          return;\n        }\n        if (!this.active) {\n          cancel();\n          return;\n        }\n        if (!blob) {\n          finish(new Error(\"Unable to encode rendered print page.\"));\n          return;\n        }\n        try {\n          const blobURL = URL.createObjectURL(blob);\n          (this._blobURLs ??= []).push(blobURL);\n          img.src = blobURL;\n        } catch (error) {\n          finish(error);\n        }\n      });\n    } catch (error) {\n      finish(error);\n    }\n    promise.catch(() => {});\n    return promise;\n  }\n  performPrint() {"
+  }
+]

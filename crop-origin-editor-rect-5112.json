@@ -1,0 +1,12 @@
+[
+  {
+    "file": "web/feder.js",
+    "old": "   if(d.annotationType===13)d.federBatch=true\n   const ed=await layer.deserialize(d)",
+    "new": "   if(d.annotationType===13)d.federBatch=true\n   // A synthesized batch carries absolute PDF coordinates; never expose this\n   // internal marker through JSON clipboard data or persistent annotations.\n   d[Symbol.for(\"feder.batchPageOrigin\")]=true\n   const ed=await layer.deserialize(d)"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    editor.x = x / pageWidth;\n    editor.y = y / pageHeight;\n    editor.width = width / pageWidth;",
+    "new": "    // Internal compound copies have absolute page rectangles. Existing\n    // persisted/imported annotations retain their established render offsets.\n    const [pageX,pageY]=data[Symbol.for(\"feder.batchPageOrigin\")]===true&&data.isCopy===true&&!data.annotationElementId?editor.pageTranslation:[0,0];\n    editor.x = (x-pageX) / pageWidth;\n    editor.y = (y+pageY) / pageHeight;\n    editor.width = width / pageWidth;"
+  }
+]

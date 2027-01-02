@@ -1,0 +1,7 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "    undo();\n    post?.();\n    this.#locked = false;\n    this.#position -= 1;\n  }\n  redo() {\n    if (this.#position < this.#commands.length - 1) {\n      this.#position += 1;\n      this.#locked = true;\n      const {\n        cmd,\n        post\n      } = this.#commands[this.#position];\n      cmd();\n      post?.();\n      this.#locked = false;\n    }\n  }\n",
+    "new": "    let completed = false;\n    try {\n      undo();\n      completed = true;\n      post?.();\n    } finally {\n      // Keep history usable after an exception. Only a command that returned\n      // normally moves the cursor; a failing UI-only post callback does not\n      // reverse a mutation that has already succeeded.\n      this.#locked = false;\n      if (completed) this.#position -= 1;\n    }\n  }\n  redo() {\n    if (this.#position < this.#commands.length - 1) {\n      const previous = this.#position;\n      this.#position += 1;\n      this.#locked = true;\n      const {\n        cmd,\n        post\n      } = this.#commands[this.#position];\n      let completed = false;\n      try {\n        cmd();\n        completed = true;\n        post?.();\n      } finally {\n        this.#locked = false;\n        if (!completed) this.#position = previous;\n      }\n    }\n  }\n"
+  }
+]

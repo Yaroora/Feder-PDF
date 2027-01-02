@@ -2,9 +2,12 @@ using System.Diagnostics;
 partial class Desk {
     bool restartLanguage;
     internal async Task RequestLanguage(string code){
-        if(!FederLocale.IsValid(code)||code==FederLocale.Choice)return;
-        if(UpdateWorkInProgress||checking||exiting){await NoticeAsync("Feder PDF",FederLocale.T("Bitte warte, bis das Update beendet ist."));return;}
-        if(!FederLocale.SaveChoice(code)){await NoticeAsync("Feder PDF",FederLocale.T("Sprache konnte nicht gespeichert werden."));return;}
+        // The persisted preference is app-wide and authoritative. Rejecting a
+        // request must also acknowledge the unchanged choice so it can be retried.
+        if(!FederLocale.IsValid(code)||code==FederLocale.Choice||ModalOpen){active?.PublishLanguageChoice();return;}
+        if(UpdateWorkInProgress||checking||exiting){active?.PublishLanguageChoice();await NoticeAsync("Feder PDF",FederLocale.T("Bitte warte, bis das Update beendet ist."));return;}
+        if(!FederLocale.SaveChoice(code)){active?.PublishLanguageChoice();await NoticeAsync("Feder PDF",FederLocale.T("Sprache konnte nicht gespeichert werden."));return;}
+        foreach(var tab in tabs)tab.PublishLanguageChoice();spare?.PublishLanguageChoice();
 #if TEST
         Log("LANGUAGE choice saved "+code);if(!testLanguagePrompt)return;
 #endif
@@ -31,5 +34,12 @@ partial class Desk {
             if(!string.Equals(previous.MainModule?.FileName,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase))return false;
             return previous.WaitForExit(60000);
         }catch(ArgumentException){return true;}catch{return false;}
+    }
+}
+partial class FederWindow {
+    internal void PublishLanguageChoice(){
+        if(!DialogReady)return;
+        try{Reply(new{action="languageChoice",choice=FederLocale.Choice});}
+        catch(ObjectDisposedException){}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
     }
 }

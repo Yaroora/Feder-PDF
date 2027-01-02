@@ -1,0 +1,8 @@
+from pathlib import Path
+import json
+def apply():
+    for c in json.loads(Path('mixed-stamp-paste-5112.json').read_text(encoding='utf8')):
+        if c['file']=='web/feder.js': continue
+        p=Path(c['file']);s=p.read_text(encoding='utf8')
+        if s.count(c['old'])!=1: raise RuntimeError('Mixed anchor mismatch: '+c['old'][:80])
+        p.write_text(s.replace(c['old'],c['new'],1),encoding='utf8',newline='\n')

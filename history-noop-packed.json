@@ -1,0 +1,12 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "    globalThis.federModified?.(); this.#commandManager.undo();",
+    "new": "    if (this.#commandManager.hasSomethingToUndo()) globalThis.federModified?.();\n    this.#commandManager.undo();"
+  },
+  {
+    "file": "build/pdf.mjs",
+    "old": "    globalThis.federModified?.(); this.#commandManager.redo();",
+    "new": "    if (this.#commandManager.hasSomethingToRedo()) globalThis.federModified?.();\n    this.#commandManager.redo();"
+  }
+]

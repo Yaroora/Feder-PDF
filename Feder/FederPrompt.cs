@@ -23,9 +23,9 @@ internal sealed class FederDialogPalette {
         On=dark?Hex("#122e28"):Color.White;
     }
     static Color Hex(string value){return ColorTranslator.FromHtml(value);}
-    internal void Button(Button button,string label,bool emphasized){
+    internal void Button(Button button,string label,bool emphasized,float fontSize=9.5f){
         button.Text=label;button.AccessibleName=label;button.UseMnemonic=false;
-        button.Font=new Font("Segoe UI",9.5f,FontStyle.Regular);
+        button.Font=new Font("Segoe UI",fontSize,FontStyle.Regular);
         button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderColor=Line;button.FlatAppearance.BorderSize=0;
         button.BackColor=emphasized?Accent:Raised;button.ForeColor=emphasized?On:Text;
         button.FlatAppearance.MouseOverBackColor=emphasized?AccentHover:Hover;
@@ -33,8 +33,7 @@ internal sealed class FederDialogPalette {
         button.UseVisualStyleBackColor=false;
     }
     internal void CloseButton(Button button){
-        Button(button,"×",false);
-        button.Font=new Font("Segoe UI",13f,FontStyle.Regular);
+        Button(button,"×",false,13f);
         button.BackColor=Surface;button.ForeColor=Muted;
         button.FlatAppearance.BorderSize=0;button.TabStop=false;
         button.FlatAppearance.MouseOverBackColor=Hover;button.FlatAppearance.MouseDownBackColor=Hover;
@@ -118,43 +117,57 @@ internal sealed class FederPrompt : Form {
         if(keyData==Keys.Escape){Finish(DialogResult.Cancel);return true;}
         return base.ProcessCmdKey(ref msg,keyData);
     }
-    int Dip(int n){
-        float dpi=96;
-        if(IsHandleCreated){using(var g=CreateGraphics())dpi=g.DpiX;}
-        return Math.Max(1,(int)Math.Round(n*dpi/96.0));
+#if TEST
+    internal int TestDpiReads;
+    internal void TestArrangePrompt(){Arrange();}
+#endif
+    float ReadDpi(){
+#if TEST
+        TestDpiReads++;
+#endif
+        if(!IsHandleCreated)return 96;
+        using(var g=CreateGraphics())return g.DpiX;
     }
-    int HeightFor(Label label,int width){
-        return TextRenderer.MeasureText(label.Text,label.Font,new Size(Math.Max(1,width),int.MaxValue),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height+Dip(6);
+    static int Dip(int n,float dpi){return Math.Max(1,(int)Math.Round(n*dpi/96.0));}
+    int Dip(int n){return Dip(n,ReadDpi());}
+    int HeightFor(Label label,int width,float dpi){
+        return TextRenderer.MeasureText(label.Text,label.Font,new Size(Math.Max(1,width),int.MaxValue),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height+Dip(6,dpi);
     }
     void Arrange(){
         if(actions.Count==0)return;
+        // Screen.FromControl may create this dialog's handle. Keep its
+        // original ordering before sampling one actual DPI for this layout.
         Rectangle work=Screen.FromControl(parent??this).WorkingArea;
-        int margin=Dip(20),gap=Dip(8),width=Math.Min(Dip(480),Math.Max(Dip(220),work.Width-Dip(24)));
+        float dpi=ReadDpi();
+        int margin=Dip(20,dpi),gap=Dip(8,dpi),width=Math.Min(Dip(480,dpi),Math.Max(Dip(220,dpi),work.Width-Dip(24,dpi)));
         int w=width-margin*2;
-        int headW=Math.Max(1,w-Dip(40)),headH=HeightFor(heading,headW);
-        int headerHeight=Math.Max(Dip(50),headH+Dip(20));
-        close.SetBounds(width-margin-Dip(30),(headerHeight-Dip(30))/2,Dip(30),Dip(30));
+        int headW=Math.Max(1,w-Dip(40,dpi)),headH=HeightFor(heading,headW,dpi);
+        int headerHeight=Math.Max(Dip(50,dpi),headH+Dip(20,dpi));
+        close.SetBounds(width-margin-Dip(30,dpi),(headerHeight-Dip(30,dpi))/2,Dip(30,dpi),Dip(30,dpi));
         heading.SetBounds(margin,(headerHeight-headH)/2,headW,headH);
         headerDivider=headerHeight;
-        int y=headerHeight+Dip(16);
-        int buttonH=Dip(34),total=gap*(actions.Count-1);
+        int y=headerHeight+Dip(16,dpi);
+        int buttonH=Dip(34,dpi),total=gap*(actions.Count-1);
         var sizes=new List<int>();
         foreach(Button b in actions){
-            int bw=Math.Min(w,Math.Max(Dip(86),TextRenderer.MeasureText(b.Text,b.Font).Width+Dip(24)));
+            int bw=Math.Min(w,Math.Max(Dip(86,dpi),TextRenderer.MeasureText(b.Text,b.Font).Width+Dip(24,dpi)));
             sizes.Add(bw);total+=bw;
         }
         bool stack=total>w;
         int buttonsHeight=stack?actions.Count*buttonH+(actions.Count-1)*gap:buttonH;
-        int inputHeight=hasInput?Dip(28)+gap:0;
+        int inputHeight=hasInput?Dip(28,dpi)+gap:0;
         // Only the body scrolls. The title, actions and input remain in reach.
-        int availableBody=Math.Max(Dip(54),work.Height-Dip(24)-y-buttonsHeight-inputHeight-Dip(40));
-        int bodyHeight=HeightFor(body,w);
+        int availableBody=Math.Max(Dip(54,dpi),work.Height-Dip(24,dpi)-y-buttonsHeight-inputHeight-Dip(40,dpi));
+        int bodyHeight=HeightFor(body,w,dpi);
         bool overflow=bodyHeight>availableBody;
         body.Visible=!overflow;longBody.Visible=overflow;
+        // Long readonly messages must be reachable by keyboard for scrolling
+        // or selecting recovery details; a short ordinary label is skipped.
+        longBody.TabStop=overflow;
         if(overflow){longBody.SetBounds(margin,y,w,availableBody);y=longBody.Bottom+gap;}
         else{body.SetBounds(margin,y,w,bodyHeight);y=body.Bottom+gap;}
-        if(hasInput){input.SetBounds(margin,y,w,Dip(28));y=input.Bottom+gap;}
-        footerDivider=y+Dip(7);y=footerDivider+Dip(12);
+        if(hasInput){input.SetBounds(margin,y,w,Dip(28,dpi));y=input.Bottom+gap;}
+        footerDivider=y+Dip(7,dpi);y=footerDivider+Dip(12,dpi);
         if(stack){
             for(int i=0;i<actions.Count;i++){actions[i].SetBounds(margin,y,w,buttonH);y+=buttonH+gap;}
             y-=gap;
@@ -163,8 +176,10 @@ internal sealed class FederPrompt : Form {
             for(int i=0;i<actions.Count;i++){actions[i].SetBounds(x,y,sizes[i],buttonH);x+=sizes[i]+gap;}
             y+=buttonH;
         }
-        foreach(Button b in actions)RoundControl(b,Dip(7));RoundControl(close,Dip(7));
-        ClientSize=new Size(width,y+Dip(12));Invalidate();
+        foreach(Button b in actions)RoundControl(b,Dip(7,dpi));RoundControl(close,Dip(7,dpi));
+        var size=new Size(width,y+Dip(12,dpi));
+        if(ClientSize!=size)ClientSize=size; // Unchanged layout need not trigger another native resize/DPI query.
+        Invalidate();
     }
     internal static GraphicsPath Round(Rectangle bounds,int radius){
         var p=new GraphicsPath();int d=Math.Min(Math.Min(bounds.Width,bounds.Height),radius*2);

@@ -17,10 +17,23 @@ internal sealed partial class FederWindow : UserControl {
     internal bool Changed;
     readonly Desk desk;
     bool started,ready,picking,startupFailed,rendererExited;
+    sealed record DeferredScriptNotice(long Generation,string? File,string Text);
+    DeferredScriptNotice? deferredScriptNotice;
+    bool OwnsDialogSource(long generation,string? file)=>!IsDisposed&&!desk.IsDisposed&&!rendererExited&&desk.tabs.Contains(this)&&
+        generation==fileLoadGeneration&&string.Equals(file,FilePath,StringComparison.OrdinalIgnoreCase);
+    void DeferScriptNotice(long generation,string? file,string message){
+        if(OwnsDialogSource(generation,file))deferredScriptNotice=new(generation,file,message);
+    }
+    void PublishDeferredScriptNotice(){
+        if(desk.active!=this||!ready)return;
+        var notice=deferredScriptNotice;deferredScriptNotice=null;
+        if(notice!=null&&OwnsDialogSource(notice.Generation,notice.File))Reply(new{action="notice",text=notice.Text});
+    }
     internal TabGroup? Group;
     internal bool Started=>started;
     internal bool StartupFailed=>startupFailed;
     internal bool RendererExited=>rendererExited;
+    internal bool CanReleaseWarmSpare=>ready&&!IsDisposed&&!startupFailed&&!rendererExited&&!Visible&&FilePath==null&&Group==null&&current==null&&baseline==null&&!Changed&&!picking&&!writing&&saving==0;
     static Task<CoreWebView2Environment>? sharedEnv;
     static Task<string>? sharedAssets;
     internal void Attach(string? path,string? pos){
@@ -30,9 +43,9 @@ internal sealed partial class FederWindow : UserControl {
     void SetReady(){
         if(IsDisposed||startupFailed||rendererExited)return;
         MemoryTarget(!Visible);
-        ready=true;desk.PublishUpdateUi(this);
+        ready=true;desk.PublishUpdateUi(this);PublishLanguageChoice();PublishDeferredScriptNotice();
         if(FilePath!=null)OpenBlank(FilePath);
-        if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);
+        if(desk.tabs.Contains(this))desk.Prepare();else desk.RecheckReadySpare(this);desk.ScheduleProgramCleanup(this);
     }
     #if TEST
     readonly string root=Path.Combine(Environment.CurrentDirectory,"test-state");
@@ -44,13 +57,20 @@ internal sealed partial class FederWindow : UserControl {
         desk=owner;FilePath=path;Position=spot;
         Dock=DockStyle.Fill;BackColor=Color.FromArgb(22,30,35);
         Controls.Add(view);
+        Disposed+=(_,_)=>CancelPendingFileHash();
     }
     void MemoryTarget(bool low){if(IsDisposed||rendererExited||view.CoreWebView2==null)return;try{view.CoreWebView2.MemoryUsageTargetLevel=low?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}catch(System.Runtime.InteropServices.COMException){}}
     internal void DeactivateTool(){if(ready&&!IsDisposed&&!rendererExited){Reply(new{action="deactivate"});MemoryTarget(true);}}
-    internal async void Wake(){
+    internal async void Wake(bool activateRenderer=true){
         if(IsDisposed||startupFailed||rendererExited)return;
         if(started){
-            if(ready){MemoryTarget(false);view.Focus();Reply(new{action="activate"});if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);}
+            if(ready){
+                if(activateRenderer)MemoryTarget(false);
+                view.Focus();
+                if(activateRenderer)Reply(new{action="activate"});
+                PublishDeferredScriptNotice();
+                if(desk.tabs.Contains(this))desk.Prepare();desk.ScheduleProgramCleanup(this);
+            }
             return;
         }
         started=true;
@@ -148,7 +168,7 @@ internal sealed partial class FederWindow : UserControl {
         if(kind==CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)return;
         // Never reload a live document after a crash: unsaved edits may still be
         // unknown. Only a control where no document opened can be recreated.
-        rendererExited=true;
+        rendererExited=true;deferredScriptNotice=null;
         CancelReceiveOnRendererExit();
         if(current==null&&!Changed&&!writing&&saving==0){
             startupFailed=true;
@@ -174,9 +194,21 @@ internal sealed partial class FederWindow : UserControl {
         c.Settings.AreDefaultScriptDialogsEnabled=false;
         c.ScriptDialogOpening+=(_,e)=>{
             var def=e.GetDeferral();
+            long generation=fileLoadGeneration;string? file=FilePath;
             try{BeginInvoke(new Action(()=>{
                 try{
-                    if(IsDisposed||desk.IsDisposed)return;
+                    // A hidden renderer's delayed dialog must not interrupt
+                    // another document. A current hidden message is retained
+                    // once for its own tab; a replaced file owns nothing.
+                    if(!OwnsDialogSource(generation,file)||desk.active!=this){
+                        if(OwnsDialogSource(generation,file)){
+                            string message=e.Kind==CoreWebView2ScriptDialogKind.Alert?e.Message:
+                                e.Message+"\n"+FederLocale.T("Der Dialog wurde im Hintergrund abgebrochen. Bitte erneut versuchen.");
+                            DeferScriptNotice(generation,file,message);
+                        }
+                        if(e.Kind==CoreWebView2ScriptDialogKind.Alert)e.Accept();
+                        return;
+                    }
                     if(e.Kind==CoreWebView2ScriptDialogKind.Alert){
                         FederPrompt.Show(desk,e.Message);e.Accept();
                     }else if(e.Kind==CoreWebView2ScriptDialogKind.Prompt){
@@ -196,8 +228,14 @@ internal sealed partial class FederWindow : UserControl {
         bool navigated=false;
         void External(string url){
             if(!Uri.TryCreate(url,UriKind.Absolute,out var u)||u.Scheme is not ("https" or "http")||u.Host=="feder.local")return;
+            long generation=fileLoadGeneration;string? file=FilePath;
             BeginInvoke(new Action(async()=>{
-                if(await desk.PromptAsync(FederLocale.T("Link im Browser öffnen?"),u.AbsoluteUri,FederLocale.T("Link öffnen"),DialogResult.Yes,FederLocale.T("Abbrechen"))!=DialogResult.Yes)return;
+                bool Current()=>OwnsDialogSource(generation,file)&&desk.active==this&&desk.Enabled;
+                if(!Current()){
+                    DeferScriptNotice(generation,file,FederLocale.T("Der Dialog wurde im Hintergrund abgebrochen. Bitte erneut versuchen."));
+                    return;
+                }
+                if(await desk.PromptAsync(FederLocale.T("Link im Browser öffnen?"),u.AbsoluteUri,FederLocale.T("Link öffnen"),DialogResult.Yes,FederLocale.T("Abbrechen"))!=DialogResult.Yes||!Current())return;
                 try{
                     var brave=new[]{Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}
                         .Select(f=>Path.Combine(Environment.GetFolderPath(f),"BraveSoftware","Brave-Browser","Application","brave.exe")).FirstOrDefault(File.Exists);
@@ -220,9 +258,9 @@ internal sealed partial class FederWindow : UserControl {
         c.Settings.AreBrowserAcceleratorKeysEnabled=false;
 #if TEST
         if(File.Exists("zoom-preload.js"))await c.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText("zoom-preload.js"));
-        await c.AddScriptToExecuteOnDocumentCreatedAsync("window.errors=[];window.onerror=(m,f,l)=>errors.push(m+' '+l);window.onunhandledrejection=e=>errors.push(String(e.reason));console.error=(...a)=>errors.push(a.join(' '))");
+        await c.AddScriptToExecuteOnDocumentCreatedAsync("window.FEDER_TEST_SAVE_JOB=true;window.errors=[];window.onerror=(m,f,l)=>errors.push(m+' '+l);window.onunhandledrejection=e=>errors.push(String(e.reason));console.error=(...a)=>errors.push(a.join(' '))");
 #endif
-        await c.AddScriptToExecuteOnDocumentCreatedAsync("window.FEDER_LANGUAGE="+JsonSerializer.Serialize(FederLocale.Code)+";window.FEDER_LOCALE="+JsonSerializer.Serialize(FederLocale.Tag)+";window.FEDER_LANGUAGE_CHOICE="+JsonSerializer.Serialize(FederLocale.Choice)+";window.FEDER_HISTORY_TOKENS=true");
+        await c.AddScriptToExecuteOnDocumentCreatedAsync("window.FEDER_LANGUAGE="+JsonSerializer.Serialize(FederLocale.Code)+";window.FEDER_LOCALE="+JsonSerializer.Serialize(FederLocale.Tag)+";window.FEDER_LANGUAGE_CHOICE="+JsonSerializer.Serialize(FederLocale.Choice)+";window.FEDER_HISTORY_TOKENS=true;window.FEDER_HISTORY_PAGES=true;window.FEDER_FILE_TOKENS=true;window.FEDER_FILE_OWNER_TOKENS=true");
         c.Navigate(url);
 #if TEST
         // The tab host runs the tests.
@@ -235,13 +273,26 @@ internal sealed partial class FederWindow : UserControl {
         BeginInvoke(new Action(async()=>{
             try{
                 var op=e.DownloadOperation;
-                var name=Path.GetFileName(e.ResultFilePath);
-                using var dlg=new SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(name)+FederLocale.T(" - bearbeitet.pdf"),Filter=FederLocale.T("PDF-Datei")+"|*.pdf",DefaultExt="pdf",OverwritePrompt=false};
-                if(!name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)){dlg.Filter=FederLocale.T("Alle Dateien")+"|*.*";dlg.FileName=name;dlg.DefaultExt="";}
-                if(dlg.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;saving--;return;}
-                var target=dlg.FileName;
+                string target;
+#if TEST
+                var syntheticCopy=workloadCopyTarget;
+                if(syntheticCopy!=null){
+                    workloadCopyTarget=null;target=RequireWorkloadCopyTarget(syntheticCopy);
+                }else
+#endif
+                {
+                    var name=Path.GetFileName(e.ResultFilePath);
+                    using var dlg=new SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(name)+FederLocale.T(" - bearbeitet.pdf"),Filter=FederLocale.T("PDF-Datei")+"|*.pdf",DefaultExt="pdf",OverwritePrompt=false};
+                    if(!name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)){dlg.Filter=FederLocale.T("Alle Dateien")+"|*.*";dlg.FileName=name;dlg.DefaultExt="";}
+                    if(dlg.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;saving--;return;}
+                    target=dlg.FileName;
+                }
                 if(string.Equals(target,current,StringComparison.OrdinalIgnoreCase)){e.Cancel=true;saving--;FederPrompt.Show(desk,FederLocale.T("Zum Speichern im Original Strg+S verwenden."));return;}
-                bool replace=File.Exists(target);if(replace&&!FederPrompt.Ask(desk,FederLocale.T("Datei ersetzen?"),Path.GetFileName(target),FederLocale.T("Ersetzen"),FederLocale.T("Abbrechen"))){e.Cancel=true;saving--;return;}
+                bool replace=File.Exists(target);
+#if TEST
+                if(syntheticCopy!=null&&replace)throw new IOException("Refusing to replace synthetic copy target");
+#endif
+                if(replace&&!FederPrompt.Ask(desk,FederLocale.T("Datei ersetzen?"),Path.GetFileName(target),FederLocale.T("Ersetzen"),FederLocale.T("Abbrechen"))){e.Cancel=true;saving--;return;}
                 string tmp=Path.Combine(Path.GetDirectoryName(target)!,"Feder-"+Guid.NewGuid()+".tmp");
                 e.ResultFilePath=tmp;
                 bool done=false;

@@ -1,0 +1,7 @@
+[
+  {
+    "file": "build/pdf.mjs",
+    "old": "  async getFromFile(file) {\n    const {\n      lastModified,\n      name,\n      size,\n      type\n    } = file;\n    return this.#get(`${lastModified}_${name}_${size}_${type}`, file);\n  }\n",
+    "new": "  async getFromFile(file) {\n    // Distinct File objects can have the same name, length, MIME type and\n    // timestamp, especially clipboard images. Cache only the actual File.\n    return this.#get(file, file);\n  }\n"
+  }
+]
