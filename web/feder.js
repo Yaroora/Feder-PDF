@@ -556,6 +556,8 @@ const scale=()=>send('scale:'+(localStorage.federScale||100))
 scale()
 for(const cmd of ['undo','redo'])$(cmd).onclick=()=>ui()?.[cmd]()
 let lastPaletteColor,modeIntent=0,pendingAreaIntent=0
+// Deferred PDF.js editor focus must not restore an obsolete tool selection.
+globalThis.federModeIntent=()=>modeIntent
 function state(){
  const mode=app.pdfViewer?.annotationEditorMode,body=document.body.classList
  const selecting=!!pendingAreaIntent||members.length>0||body.contains('objectSelected')||body.contains('auxSelected')
@@ -2513,6 +2515,10 @@ function mouseMode(){
  if(cutting)cancelCut()
  clearPick();stopShapes();clearGuide();hide();erase=false
  finishEdit();ui()?.unselectAll();focusEditor=null
+ // A keyboard/programmatic tool choice must settle editor focus just like a
+ // pointer click. Do not retain an inactive annotation as the focus owner.
+ if(document.activeElement?.closest('.annotationEditorLayer'))viewer.focus({preventScroll:true})
+ modeIntent++ // Invalidate focus callbacks queued by the settlement itself.
  if(app.pdfDocument)app.pdfViewer.annotationEditorMode={mode:0}
  state()
 }

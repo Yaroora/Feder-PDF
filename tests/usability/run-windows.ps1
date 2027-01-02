@@ -43,7 +43,7 @@ $cases=@(
  @{Task='focus5109';File='blank.pdf';Summary='FOCUS TOTAL'},
  @{Task='wheel5112';File='blank.pdf';Summary='WHEEL TOTAL'}
 )
-$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=22;focus5109=11;wheel5112=11}
+$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=11}
 $results=@()
 foreach($case in $cases){
  $name=$case.Task; $folder=if($case.Folder){$case.Folder}else{"qa-$name"}; $q=Join-Path $root $folder

@@ -21,14 +21,20 @@ jobs:
         shell: pwsh
         run: |
           @'
-          import zipfile,pathlib,os
+          import zipfile,pathlib,os,json
           p=pathlib.Path('site.zip')
           tmp=pathlib.Path('site.qa.zip')
           change={'web/feder.js','web/feder.css'}
+          patches=json.loads(pathlib.Path('mode-focus-packed-patch-5111.json').read_text(encoding='utf8'))
           with zipfile.ZipFile(p) as src,zipfile.ZipFile(tmp,'w') as dst:
               assert len(src.infolist())==len(set(src.namelist()))
               for i in src.infolist():
                   b=pathlib.Path(i.filename).read_bytes().replace(b'\r\n',b'\n') if i.filename in change else src.read(i.filename)
+                  for patch in patches:
+                      if patch['file']!=i.filename: continue
+                      text=b.decode('utf8')
+                      assert text.count(patch['old'])==1
+                      b=text.replace(patch['old'],patch['new'],1).encode('utf8')
                   dst.writestr(i,b)
           with zipfile.ZipFile(tmp) as z:
               assert z.testzip() is None
@@ -40,7 +46,7 @@ jobs:
       - name: Source regression checks
         shell: pwsh
         run: |
-          foreach($p in @('text-shape-gating.test.mjs','selection-paste-placement-5111.mjs','host-batch-model.mjs','test-history-token.cjs','test-mode-intent-5111.cjs','test-access-key.cjs')) {
+          foreach($p in @('text-shape-gating.test.mjs','selection-paste-placement-5111.mjs','host-batch-model.mjs','test-history-token.cjs','test-mode-intent-5111.cjs','test-access-key.cjs','test-mode-focus-intent-5111.cjs')) {
             node "tests/usability/$p"
             if($LASTEXITCODE){throw "Source regression failed: $p"}
           }

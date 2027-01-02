@@ -194,6 +194,8 @@ import patch5112performance
 patch5112performance.apply()
 import patch5113bounty
 patch5113bounty.apply()
+import patch5111focusintent
+patch5111focusintent.apply()
 with zipfile.ZipFile('site.zip','w',8) as z:
  for d in ['web','build']:
   for f in P(d).rglob('*'):
