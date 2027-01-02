@@ -1,4 +1,4 @@
-const FEDER_VERSION='5.10.8'
+const FEDER_VERSION='5.10.9'
 let members=[]
 const typing=t=>!!t?.closest?.('input,textarea,select,[contenteditable=true],[role=textbox]')
 window.addEventListener('keydown',e=>{
@@ -1527,7 +1527,34 @@ window.paintRuns=(el,text,runs)=>{
   }
  }
 }
-const editingBox=t=>t.closest?.('.freeTextEditor .internal[contenteditable=true]')
+const editingBox=t=>t?.closest?.('.freeTextEditor .internal[contenteditable=true]')
+// Preserve a live text editor and its caret across external window switches.
+// Never steal focus after an in-document click or a document/tool change.
+let suspendedText=null
+function rememberExternalTextFocus(box){
+ const ed=box?.closest('.freeTextEditor')?.federEditor
+ if(!ed?.isInEditMode()||!box.isConnected)return
+ const sel=getSelection(),range=sel?.rangeCount&&box.contains(sel.anchorNode)&&box.contains(sel.focusNode)?{
+  anchor:sel.anchorNode,a:sel.anchorOffset,focus:sel.focusNode,f:sel.focusOffset}:null
+ suspendedText={ed,box,doc:app.pdfDocument,range:range||(suspendedText?.ed===ed?suspendedText.range:null)}
+}
+window.addEventListener('focusout',e=>{
+ if(!e.relatedTarget)rememberExternalTextFocus(editingBox(e.target))
+},true)
+window.addEventListener('blur',e=>{
+ if(e.target!==window)return
+ rememberExternalTextFocus(editingBox(document.activeElement))
+},true)
+window.addEventListener('pointerdown',()=>{suspendedText=null},true)
+window.addEventListener('focus',e=>{
+ if(e.target!==window)return
+ const saved=suspendedText;suspendedText=null
+ if(!saved||saved.doc!==app.pdfDocument||!saved.box.isConnected||!saved.ed.isInEditMode()||!isText())return
+ const {box,range}=saved
+ if(document.activeElement!==box&&document.activeElement!==document.body&&document.activeElement!==document.documentElement)return
+ box.focus({preventScroll:true})
+ if(range&&box.contains(range.anchor)&&box.contains(range.focus))try{getSelection().setBaseAndExtent(range.anchor,range.a,range.focus,range.f)}catch{}
+},true)
 
 // Rich clipboard: only Feder's normalized text markup is imported. Never insert
 // arbitrary clipboard HTML, attributes, styles, scripts or embedded media.
@@ -2016,7 +2043,7 @@ window.addEventListener('pointerdown',e=>{
 for(const type of ['pointermove','pointerup','pointercancel'])window.addEventListener(type,e=>{
  const d=draft
  if(!d||e.pointerType==='touch'||(shapeKind!=='waypoints'&&d.id!==e.pointerId))return
- if(type==='pointercancel'){resetDraft();return}
+ if(type==='pointercancel'){if(shapeKind==='waypoints'&&d.points.length){d.last=d.points.at(-1);previewShape()}else resetDraft();return}
  // A held modifier or lost button must not leave a free-floating drag preview.
  if(shapeKind!=='waypoints'&&((type==='pointerup'&&e.ctrlKey)||(type==='pointermove'&&!(e.buttons&1)))){resetDraft();return}
  if(e.ctrlKey)return

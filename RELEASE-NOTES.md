@@ -1,8 +1,7 @@
-## Feder PDF 5.10.8
+## Feder PDF 5.10.9
 
-- Rebuilt update notifications and common prompts directly inside the Feder interface.
-- Keep editing while an update downloads. Hide the download panel and reopen it from its status indicator.
-- Separate download percentage and file size, with installation only after you choose to restart.
-- Refined the remaining native and viewer dialogs to match the Feder theme.
+- Keep open text editors and their caret when switching between Windows applications.
+- Preserve multi-point shape drafts when the pointer is interrupted.
+- Normal clicks inside Feder still finish edits; unsafe unfinished pointer drags cannot continue on hover.
 
 Update from Feder's built-in updater.

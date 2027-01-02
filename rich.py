@@ -1,4 +1,16 @@
 def frontend(s):
+ # Keep annotation editor state on OS focus loss rather than committing/removing it.
+ old = """  focusout(event) {
+    if (!this._focusEventsAllowed || !this.isAttachedToDOM) {"""
+ new = """  focusout(event) {
+    // Leaving the host window is not an editor action. A real in-document
+    // focus change (including a click on the PDF) still commits normally.
+    if (!event.relatedTarget) return;
+    if (!this._focusEventsAllowed || !this.isAttachedToDOM) {"""
+ assert s.count(old)==1
+ s=s.replace(old,new,1)
+ # Returning to an already focused DOM node does not emit another focusin.
+ s=s.replace('    lastActiveElement.focus();','    lastActiveElement.focus();\n    lastEditor._focusEventsAllowed = true;',1)
  a=s.index('class FreeTextEditor extends'); b=s.index('class DrawingEditor extends')
  t=s[a:b]
  t=t.replace('this.editorDiv.className = "internal";','this.editorDiv.className = "internal"; this.div.federEditor=this;')
