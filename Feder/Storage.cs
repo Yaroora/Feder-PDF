@@ -6,6 +6,8 @@ using System.Diagnostics;
 using Microsoft.Win32;
 partial class FederWindow {
     string? current,baseline;
+    long fileLoadGeneration;
+    string? pendingFileTicket;
     // Exactly one operation owns a staged path and one increment of saving.
     // The worker sees immutable file identities, never mutable UI fields.
     enum WritePhase { Receiving, Committing, Restoring }
@@ -39,9 +41,11 @@ partial class FederWindow {
     Func<Task>? holdBeforeCommit,holdBeforeRestoreValidation;
     Action? beforeFinalReplaceCheck,afterFinalReplaceCheck;
     Func<string,bool>? suppressTestReply;
+    Func<Task>? holdBeforeFileHash;
 #endif
+    const int FileHashBufferSize=65536;
     static string Hash(string path){
-        using var f=File.OpenRead(path);
+        using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,FileHashBufferSize);
         return Convert.ToHexString(SHA256.HashData(f));
     }
     void Reply(object msg){
@@ -89,27 +93,9 @@ partial class FederWindow {
                 case string req when req.StartsWith("limits:"):
                     var numbers=req[7..].Split(',').Select(int.Parse).ToArray();
                     File.WriteAllText(Limits,JsonSerializer.Serialize(new[]{Math.Clamp(numbers[0],1,30),Math.Clamp(numbers[1],16,4096)}));await Usage();break;
-                case "file":
-                    if(e?.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file || !file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Bitte eine lokale PDF auswählen."));
-                    string path=Path.GetFullPath(file.Path);
-                    if(!File.Exists(path)){
-                        ResetFailedOpen(path);
-                        Reply(new{action="notice",text=FederLocale.T("Datei verschoben oder nicht mehr verfügbar.")});break;
-                    }
-                    if(current!=null||FilePath==null||!string.Equals(path,FilePath,StringComparison.OrdinalIgnoreCase)){
-                        desk.Open(path,this);return;
-                    }
-                    current=path;
-                    try{
-                        var hash=await Task.Run(()=>Hash(path));
-                        if(IsDisposed||rendererExited||current!=path)break;
-                        baseline=hash;
-                    }catch(Exception ex){
-                        if(current==path){current=null;ResetFailedOpen(path);}
-                        Reply(new{action="load-error",message=ex.Message});break;
-                    }
-                    if(!IsDisposed)Reply(new{action="load",spot=Position,saved=File.GetLastWriteTimeUtc(path)});break;
-                case "reset":if(!writing){approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
+                case string req when req=="file"||req.StartsWith("file:"):
+                    await HandleFileRequest(req,e);break;
+                case "reset":if(!writing){fileLoadGeneration++;pendingFileTicket=null;approvedRestore=null;picking=false;current=null;baseline=null;FilePath=null;Position=null;desk.RefreshTabs();desk.Schedule();}break;
                 case "batch":
                     var files=(e??throw new InvalidOperationException()).AdditionalObjects.OfType<CoreWebView2File>().Select(o=>o.Path).Where(p=>p.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)).ToArray();
                     desk.BeginInvoke(new Action(()=>desk.OpenBatch(files,source:this)));break;
@@ -148,6 +134,54 @@ partial class FederWindow {
                     break;
             }
         }catch(Exception ex){RequestError(ex);}
+    }
+    async Task HandleFileRequest(string request,CoreWebView2WebMessageReceivedEventArgs? e){
+        if(request!="file"&&request.Length!=41)return;
+        string? ticket=request=="file"?null:request[5..];
+        if(ticket!=null&&!Guid.TryParseExact(ticket,"D",out _))return;
+        // Never forward/release a duplicate of an accepted in-flight file.
+        if(ticket!=null&&ticket==pendingFileTicket)return;
+        string? path=null;
+        long generation=0;
+        bool OwnsFileLoad()=>!IsDisposed&&!rendererExited&&generation==fileLoadGeneration&&string.Equals(current,path,StringComparison.OrdinalIgnoreCase);
+        try{
+            if(e?.AdditionalObjects.FirstOrDefault() is not CoreWebView2File file||!file.Path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))throw new IOException(FederLocale.T("Bitte eine lokale PDF auswählen."));
+            path=Path.GetFullPath(file.Path);
+            if(!File.Exists(path)){
+                ResetFailedOpen(path);
+                if(ticket!=null)Reply(new{action="load-error",ticket,message=FederLocale.T("Datei verschoben oder nicht mehr verfügbar.")});
+                else Reply(new{action="notice",text=FederLocale.T("Datei verschoben oder nicht mehr verfügbar.")});
+                return;
+            }
+            if(current!=null||FilePath==null||!string.Equals(path,FilePath,StringComparison.OrdinalIgnoreCase)){
+                desk.Open(path,this);
+                if(ticket!=null)Reply(new{action="file-forwarded",ticket});
+                return;
+            }
+            current=path;pendingFileTicket=ticket;generation=++fileLoadGeneration;
+#if TEST
+            if(holdBeforeFileHash!=null)await holdBeforeFileHash();
+#endif
+            if(!OwnsFileLoad()){
+                if(ticket!=null)Reply(new{action="file-forwarded",ticket});
+                return;
+            }
+            var hash=await Task.Run(()=>Hash(path));
+            if(!OwnsFileLoad()){
+                if(ticket!=null)Reply(new{action="file-forwarded",ticket});
+                return;
+            }
+            baseline=hash;
+            // The renderer consumes the exact File object that supplied this
+            // native path. A later selection in the same viewer cannot replace it.
+            Reply(new{action="load",ticket,spot=Position,saved=File.GetLastWriteTimeUtc(path)});
+        }catch(Exception ex){
+            if(generation!=0&&OwnsFileLoad()){current=null;baseline=null;ResetFailedOpen(path!);}
+            if(ticket!=null||generation!=0)Reply(new{action="load-error",ticket,message=ex.Message});
+            else RequestError(ex);
+        }finally{
+            if(generation!=0&&generation==fileLoadGeneration)pendingFileTicket=null;
+        }
     }
     async Task ValidateRestore(string path){
         var c=view.CoreWebView2;
@@ -339,7 +373,7 @@ partial class FederWindow {
             // Deny in-place writes during the final check/replace. Delete
             // sharing is needed by ReplaceFile itself; external atomic
             // replacement remains possible, so verify the actual preimage.
-            using(var guard=new FileStream(op.Path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
+            using(var guard=new FileStream(op.Path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,FileHashBufferSize)){
                 if(Convert.ToHexString(SHA256.HashData(guard))!=op.Baseline)
                     throw new IOException(FederLocale.T("Die PDF wurde extern geändert. Bitte über \"Kopie speichern\" sichern."));
 #if TEST

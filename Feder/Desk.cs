@@ -197,7 +197,7 @@ internal sealed partial class Desk:Form {
                     }
                 }
                 if(!Persist()){FederPrompt.Show(this,FederLocale.T("Die Sitzung konnte nicht gespeichert werden. Feder bleibt geöffnet."));return;}
-                await StopUpdateForExit();if(pendingUpdate!=null)LaunchPendingUpdate();else LaunchLanguageRestart();exiting=true;stop.Cancel();Close();
+                await StopUpdateForExit();if(pendingUpdate!=null)await LaunchPendingUpdate();else LaunchLanguageRestart();exiting=true;stop.Cancel();Close();
             }catch(Exception ex){if(pendingUpdate!=null)FederUpdateDialog.Notice(this,FederLocale.T("Update-Prüfung nicht erfolgreich."),ex.Message);else FederPrompt.Show(this,ex.Message,"Feder PDF");}finally{checking=false;if(!exiting&&!IsDisposed){UpdateCloseFailed();restartLanguage=false;Enabled=true;}}
         };
         FormClosed+=(_,_)=>{stop.Cancel();timer.Dispose();};
@@ -252,7 +252,7 @@ internal sealed partial class Desk:Form {
             var old=active;active=t;t.Visible=true;t.BringToFront();
             if(old!=null){old.DeactivateTool();old.Visible=false;}
         }
-        t.Wake();PublishUpdateUi(t,changedTab);strip.Reveal();RefreshTabs();Schedule();
+        t.Wake();PublishUpdateUi(t,changedTab);t.PublishLanguageChoice();strip.Reveal();RefreshTabs();Schedule();
     }
     FederWindow QueueOpen(string path,FederWindow? blank,bool lazy,out bool attachedBlank){
         attachedBlank=false;

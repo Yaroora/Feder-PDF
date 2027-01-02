@@ -3,8 +3,8 @@ import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import {performance} from 'node:perf_hooks'
 
-const src=fs.readFileSync(new URL('../../web/feder.js',import.meta.url),'utf8')
-const before=process.argv[2]?fs.readFileSync(process.argv[2],'utf8'):null
+const src=fs.readFileSync(new URL('../../web/feder.js',import.meta.url),'utf8').replace(/\r\n/g,'\n')
+const before=process.argv[2]?fs.readFileSync(process.argv[2],'utf8').replace(/\r\n/g,'\n'):null
 const extract=(s,a,b)=>{
  const i=s.indexOf(a),j=s.indexOf(b,i)
  assert.ok(i>=0&&j>i,'exact production source anchors')

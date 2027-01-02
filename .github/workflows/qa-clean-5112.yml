@@ -35,6 +35,12 @@ jobs:
           if($LASTEXITCODE){throw 'input cleanup failed'}
           node tests/cleanup/test-render-tail-5112.cjs baseline-viewer.mjs web/viewer.mjs
           if($LASTEXITCODE){throw 'render tail failed'}
+          node tests/cleanup/file-ticket-lifecycle.mjs
+          if($LASTEXITCODE){throw 'file ticket failed'}
+          node tests/cleanup/rich-overrides.test.mjs
+          if($LASTEXITCODE){throw 'rich formatting failed'}
+          node tests/cleanup/test-print-cancel-5112.cjs baseline-viewer.mjs web/viewer.mjs
+          if($LASTEXITCODE){throw 'print cancellation failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
@@ -58,6 +64,7 @@ jobs:
             qa-clean-run/**/adjacent-results.json
           if-no-files-found: warn
   compare:
+    if: contains(github.event.head_commit.message, '[benchmark]') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

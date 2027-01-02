@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 partial class FederWindow{
     async Task Pick(string path){
         var c=view.CoreWebView2;
@@ -16,8 +17,14 @@ partial class FederWindow{
 #if TEST
     Func<string,Task<long>>? usageScanner;
 #endif
-    static Task<long> ScanUsage(string folder)=>Task.Run(()=>Directory.Exists(folder)
-        ?new DirectoryInfo(folder).EnumerateFiles("*.pdf",SearchOption.AllDirectories).Sum(f=>f.Length):0L);
+    static Task<long> ScanUsage(string folder)=>Task.Run(()=>{
+        if(!Directory.Exists(folder))return 0L;
+        if(!AppCleanup.SafePath(folder,true))throw new IOException(FederLocale.T("Version ist nicht mehr verfügbar."));
+        // No recursion into junctions/symlinks in the local version store.
+        // Preserve ordinary hidden/system PDFs in the total, as before.
+        var options=new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=false};
+        return new DirectoryInfo(folder).EnumerateFiles("*.pdf",options).Sum(f=>f.Length);
+    });
     async Task Usage(){
         var request=++usageRequest;
         var folder=Path.Combine(root,"Versionen");
@@ -37,13 +44,27 @@ partial class FederWindow{
             // owns the successful result. A shared task may fail only once.
         }finally{if(ReferenceEquals(usageScan,scan))usageScan=null;}
     }
+    static bool IsGeneratedVersionName(string name)=>name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)&&
+        DateTime.TryParseExact(Path.GetFileNameWithoutExtension(name),"yyyy-MM-dd HH-mm-ss-fff",CultureInfo.InvariantCulture,DateTimeStyles.None,out _);
     void TrimVersions(string versions){
         var limits=GetLimits();
+        // A corrupt preference, unknown PDF or redirected directory must not
+        // expand automatic deletion beyond recognized app-created versions.
+        if(limits is not {Length:2}||limits[0] is <1 or >30||limits[1] is <16 or >4096)return;
+        versions=Path.GetFullPath(versions);
+        var key=Path.GetFileName(versions);
+        if(!string.Equals(Path.GetDirectoryName(versions),Path.GetFullPath(Path.Combine(root,"Versionen")),StringComparison.OrdinalIgnoreCase)||
+            key.Length!=64||!key.All(Uri.IsHexDigit)||!AppCleanup.SafePath(versions,true))return;
         long sum=0;int n=0;
         foreach(var file in new DirectoryInfo(versions).GetFiles("*.pdf").OrderByDescending(f=>f.Name)){
+            if(!IsGeneratedVersionName(file.Name)||!AppCleanup.SafePath(file.FullName,false))continue;
             sum+=file.Length;n++;
             if(n>1&&(n>limits[0]||sum>limits[1]*1048576L)){
-                try { if(file.IsReadOnly)file.IsReadOnly=false; file.Delete(); } catch { }
+                try {
+                    if(!AppCleanup.SafePath(file.FullName,false))continue;
+                    if(file.IsReadOnly)file.IsReadOnly=false;
+                    if(AppCleanup.SafePath(file.FullName,false))file.Delete();
+                } catch { }
             }
         }
     }

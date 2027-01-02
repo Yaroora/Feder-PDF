@@ -324,10 +324,46 @@ window.addEventListener('drop',e=>{
  const files=Array.from(e.dataTransfer.files).filter(f=>/\.pdf$/i.test(f.name))
  if(files.length){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessageWithAdditionalObjects('batch',files)}
 },true)
+const taggedFileLoads=globalThis.FEDER_FILE_TOKENS===true
+const pendingFileLoads=new Map(),maxPendingFileLoads=16
+let activeFileUrl=null,fileOpenGeneration=0
 window.federFile=f=>{
  if(!f)return
- blobFile=f
- chrome.webview.postMessageWithAdditionalObjects('file',[f])
+ if(!taggedFileLoads){
+  // Older hosts (including the Mac beta) still use the untagged protocol.
+  const previous=blobFile;blobFile=f
+  try{chrome.webview.postMessageWithAdditionalObjects('file',[f])}catch(e){blobFile=previous;tell(e.message)}
+  return
+ }
+ if(pendingFileLoads.size>=maxPendingFileLoads){tell(tr('Zu viele PDF-Öffnungen laufen bereits. Bitte erneut versuchen.'));return}
+ const ticket=crypto.randomUUID()
+ if(pendingFileLoads.has(ticket)){tell(tr('Zu viele PDF-Öffnungen laufen bereits. Bitte erneut versuchen.'));return}
+ pendingFileLoads.set(ticket,f)
+ try{chrome.webview.postMessageWithAdditionalObjects('file:'+ticket,[f])}catch(e){pendingFileLoads.delete(ticket);tell(e.message)}
+}
+function takePendingFile(ticket){
+ if(!taggedFileLoads){const f=blobFile;blobFile=null;return f}
+ if(typeof ticket!=='string')return null
+ const f=pendingFileLoads.get(ticket);pendingFileLoads.delete(ticket);return f
+}
+function releasePendingFile(ticket){
+ if(!taggedFileLoads){blobFile=null;return true}
+ return typeof ticket==='string'&&pendingFileLoads.delete(ticket)
+}
+function releaseActiveFileUrl(){
+ if(activeFileUrl){URL.revokeObjectURL(activeFileUrl);activeFileUrl=null}
+}
+async function openFederFile(f){
+ const generation=++fileOpenGeneration,url=URL.createObjectURL(f),previous=activeFileUrl
+ try{
+  await app.open({url,originalUrl:encodeURIComponent(f.name)})
+  if(generation!==fileOpenGeneration){URL.revokeObjectURL(url);return false}
+  // Keep the current Blob URL live for any lazy range reads. Only retire the
+  // previous document's URL after the replacement has successfully opened.
+  activeFileUrl=url
+  if(previous&&previous!==url)URL.revokeObjectURL(previous)
+  return true
+ }catch(e){URL.revokeObjectURL(url);throw e}
 }
 $('open').onclick=()=>send('open')
 app.eventBus.on('documenterror',e=>{loading(false);tell(e.message);document.body.classList.add('start');send('reset')})
@@ -401,12 +437,25 @@ chrome.webview.addEventListener('message',async({data:m})=>{
  try{
  switch(m.action){
  case 'spell':showSpelling(m);break
+ case 'languageChoice':{
+  if(!['de','en','fr','it','es'].includes(m.choice))break
+  const before=globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de',field=$('locale')
+  globalThis.FEDER_LANGUAGE_AUTHORITATIVE=true;globalThis.FEDER_LANGUAGE_CHOICE=m.choice
+  // A delayed authoritative reply must not overwrite a different unsaved
+  // selection in a settings dialog that the user just reopened.
+  if(field&&field.value===before)field.value=m.choice
+  break
+ }
  case 'activate':if(app.pdfDocument){app.pdfViewer.update()};break
- case 'load':
+ case 'load':{
+  const f=takePendingFile(m.ticket)
+  if(!f)break // stale, duplicate or unrelated native reply; never open another File
   lastSaved=Date.parse(m.saved)||0;loading(true);resumeSpot=m.spot?JSON.parse(m.spot):null
-  docName=blobFile.name
-  await app.open({url:URL.createObjectURL(blobFile),originalUrl:encodeURIComponent(docName)})
-  dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus');break
+  docName=f.name
+  if(await openFederFile(f)){dirty=false;status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus')}
+  break
+ }
+ case 'file-forwarded':if(taggedFileLoads)releasePendingFile(m.ticket);break
  case 'next':{
   if(!job||m.ticket!==job.ticket||job.terminal||job.endSent)return
   if(job.sourceDoc!==app.pdfDocument){
@@ -436,6 +485,7 @@ chrome.webview.addEventListener('message',async({data:m})=>{
     resumeSpot=spot();mouseMode();loading(true)
     await app.open({data:completed.bytes.slice(),filename:docName})
     await app.pdfViewer.firstPagePromise
+    releaseActiveFileUrl()
     if(!app.pdfDocument)throw Error('PDF gespeichert, konnte aber nicht erneut geöffnet werden.')
     cutUndo=cutRedo=null
    }
@@ -448,7 +498,7 @@ chrome.webview.addEventListener('message',async({data:m})=>{
   break
  }
  case 'save-error':if(job&&m.ticket===job.ticket&&!job.terminal){job.terminal=true;loading(false);fail(m.message)}break
- case 'load-error':if(!job){loading(false);tell(m.message)}break
+ case 'load-error':if(releasePendingFile(m.ticket)&&!job){if(!taggedFileLoads)loading(false);tell(m.message)}break
  case 'restore-approved':{
   if(restorePending||busy||cutting||window.federDirty()){tell('Zuerst Änderungen speichern');break}
   if(typeof m.ticket!=='string'||typeof m.id!=='string')break
@@ -1597,12 +1647,12 @@ async function shiftPdf(bytes,num,from,to){
 }
 async function reloadBytes(bytes,num){
  const scale=app.pdfViewer.currentScaleValue,rot=app.pdfViewer.pagesRotation,top=$('viewerContainer').scrollTop
- const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}))
- await app.open({url,originalUrl:encodeURIComponent(docName)})
+ // PDF.js may transfer its input buffer. Preserve the caller's cut/undo bytes.
+ await app.open({data:bytes.slice(),filename:docName})
  await app.pdfViewer.firstPagePromise
+ releaseActiveFileUrl()
  app.pdfViewer.pagesRotation=rot;app.pdfViewer.currentScaleValue=scale;app.page=num
  $('viewerContainer').scrollTop=top
- URL.revokeObjectURL(url)
  changed()
 }
 async function advance(){
@@ -1767,7 +1817,11 @@ $('prefs').onclick=()=>{
   if(!focusEditor){txtColor=newColor;$('fontPt').value=txtSize;if(isText()){textParam(11,txtSize);textParam(12,txtColor);syncFormat()}}
   const chosenLanguage=$('locale').value
   settings.close();appearance();if(previousScale!==localStorage.federScale)scale()
-  if(chosenLanguage!==(globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de')){globalThis.FEDER_LANGUAGE_CHOICE=chosenLanguage;send('language:'+chosenLanguage)}
+  if(chosenLanguage!==(globalThis.FEDER_LANGUAGE_CHOICE||globalThis.FEDER_LANGUAGE||'de')){
+   // Older platform hosts may not yet return authoritative preferences.
+   if(!globalThis.FEDER_LANGUAGE_AUTHORITATIVE)globalThis.FEDER_LANGUAGE_CHOICE=chosenLanguage
+   send('language:'+chosenLanguage)
+  }
   autoDue=0;schedule();status(dirty?'Geändert':autosave?'Auto aktiv':'Auto aus')
  }
  settings.showModal();send('usage')
@@ -1880,15 +1934,23 @@ window.federFocus=ed=>{
  txtColor=ed.color;syncFormat()
 }
 window.readRuns=el=>{
- const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),spans=[]
+ const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),spans=[],styles=new WeakMap()
+ // Style reads are stable during this synchronous traversal. Read each
+ // element once; font weight/style are inherited computed values, so an
+ // explicit normal span inside bold/italic must not inherit the outer bit.
+ const styleFor=node=>{let css=styles.get(node);if(!css){css=getComputedStyle(node);styles.set(node,css)}return css}
+ const baseColor=styleFor(el).color
  let n=0
  while(walker.nextNode()){
   let t=walker.currentNode,flags=0
   n+=t.data.replace(/[\r\n]/g,'').length
+  const effective=styleFor(t.parentElement)
+  if(effective.fontStyle==='italic')flags|=8
+  if(+effective.fontWeight>=600)flags|=1
+  // Decoration propagates through inline descendants rather than inheriting
+  // as a computed property. Numeric script alignment also needs its wrapper.
   for(let p=t.parentElement;p&&p!==el;p=p.parentElement){
-   const css=getComputedStyle(p)
-   if(css.fontStyle==='italic')flags|=8
-   if(+css.fontWeight>=600)flags|=1
+   const css=styleFor(p)
    if(css.textDecorationLine.includes('underline'))flags|=2
    if(css.textDecorationLine.includes('line-through'))flags|=4
    if(!(flags&0x60000000)){
@@ -1896,8 +1958,8 @@ window.readRuns=el=>{
     else if(p.tagName==='SUB'||css.verticalAlign==='sub')flags|=0x40000000
    }
   }
-  const color=getComputedStyle(t.parentElement).color
-  if(color!==getComputedStyle(el).color){
+  const color=effective.color
+  if(color!==baseColor){
    const [r,g,b]=color.match(/\d+/g).map(Number)
    flags|=16|(r<<21)|(g<<13)|(b<<5)
   }
@@ -1961,15 +2023,26 @@ const richClipboardType='application/x-feder-rich-text'
 function richWrap(node,out,blocks=true){
  const tag=node.tagName,style=node.style
  if(blocks&&(tag==='DIV'||tag==='P')){const el=document.createElement('div');out.append(el);out=el}
+ // Preserve supported explicit resets as well as positive formatting.
+ // Feder renders b/strong bold; a child span may explicitly reset that
+ // inherited weight (or italic) when only part of a selection is unstyled.
+ const normalWeight=tag!=='B'&&tag!=='STRONG'&&(style.fontWeight==='normal'||(/^\d+$/.test(style.fontWeight)&&+style.fontWeight<600))
+ const normalItalic=style.fontStyle==='normal'
  const flags=[
-  [tag==='B'||tag==='STRONG'||style.fontWeight==='bold'||parseInt(style.fontWeight)>=600,'b'],
-  [tag==='I'||tag==='EM'||style.fontStyle==='italic','i'],
+  [!normalWeight&&(tag==='B'||tag==='STRONG'||style.fontWeight==='bold'||parseInt(style.fontWeight)>=600),'b'],
+  [!normalItalic&&(tag==='I'||tag==='EM'||style.fontStyle==='italic'),'i'],
   [tag==='U'||style.textDecorationLine.includes('underline')||style.textDecoration.includes('underline'),'u'],
   [tag==='S'||tag==='STRIKE'||tag==='DEL'||style.textDecorationLine.includes('line-through')||style.textDecoration.includes('line-through'),'strike'],
   [tag==='SUP'||style.verticalAlign==='super','sup'],
   [tag==='SUB'||style.verticalAlign==='sub','sub']
  ]
  for(const [on,t] of flags)if(on){const el=document.createElement(t);out.append(el);out=el}
+ if(normalWeight||normalItalic){
+  const el=document.createElement('span')
+  if(normalWeight)el.style.fontWeight='normal'
+  if(normalItalic)el.style.fontStyle='normal'
+  out.append(el);out=el
+ }
  return richColor(style.color||(tag==='FONT'?node.getAttribute('color'):''),out)
 }
 function richColor(color,out){

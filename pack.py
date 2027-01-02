@@ -249,6 +249,8 @@ import patch5112rendertail
 patch5112rendertail.apply()
 import patchZoomLazyViewport
 patchZoomLazyViewport.apply()
+import patch5112printcancel
+patch5112printcancel.apply()
 # Deterministic entry order, timestamps and permissions; never overwrite the
 # last valid bundle with a partial ZIP if compression or validation fails.
 notices={'LICENSE':'LICENSE-PDFJS.txt','LICENSE-Feder-MIT.txt':'LICENSE',

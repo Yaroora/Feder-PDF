@@ -17,6 +17,9 @@ foreach($f in @('make-two-blank-pages.cjs','make-zoom-annotation-fixture.cjs','m
 foreach($f in @('make-group-fixture.cjs','make-render-async-fixture.cjs')){
  Copy-Item -LiteralPath (Join-Path $repo "tests/bounty/$f") -Destination $fixtures
 }
+foreach($f in @('make-rich-override-fixture.cjs','make-print-cancel-fixture.cjs')){
+ Copy-Item -LiteralPath (Join-Path $repo "tests/cleanup/$f") -Destination $fixtures
+}
 Push-Location $fixtures
 try{
  foreach($f in Get-ChildItem -LiteralPath $fixtures -Filter '*.cjs'){
@@ -46,15 +49,27 @@ $cases=@(
  @{Task='rendertail5112';File='tool-through-control-5111.pdf';Summary='RTAIL TOTAL'},
  @{Task='zoomannotations5112';File='zoom-annotation-5112.pdf';Summary='ZOOMANN TOTAL'},
  @{Task='zoomanchor5112';File='anchor-fixture-3.pdf';Folder='qa-anchor-integrated';PerfScript='anchor-native-regression.js';Pattern='^ANCHOR COMPLETE (\d+) checks, 0 failures\r?$'},
- @{Task='adjacentanchor5113';File='anchor-fixture-3.pdf';Folder='qa-adjacent-integrated';PerfScript='adjacent-anchor-probe.js';Pattern='^ADJACENT COMPLETE (\d+) pass 0 fail; runtime errors=0\r?$'}
+ @{Task='adjacentanchor5113';File='anchor-fixture-3.pdf';Folder='qa-adjacent-integrated';PerfScript='adjacent-anchor-probe.js';Pattern='^ADJACENT COMPLETE (\d+) pass 0 fail; runtime errors=0\r?$'},
+ @{Task='fileticket5112';File=$null;Summary='FILE TICKET TOTAL'},
+ @{Task='versionprune5112';File=$null;Summary='VERSION PRUNE TOTAL'},
+ @{Task='languageack5112';File=$null;Summary='LANGUAGE ACK TOTAL'},
+ @{Task='updaterlease5112';File=$null;Summary='UPDATER LEASE TOTAL'},
+ @{Task='richoverride5112';File='rich-override-5112.pdf';Summary='RICHOVERRIDE TOTAL'},
+ @{Task='printcancel5112';File='print-cancel-5112.pdf';Summary='PRINTCANCEL TOTAL'},
+ @{Task='clipboard5104';File='rich-override-5112.pdf';Summary='CLIPBOARD TOTAL'},
+ @{Task='language5106';File=$null;Summary='LANG TOTAL'},
+ @{Task='updatelifecycle5108';File=$null;Summary='UPDATE LIFECYCLE TOTAL'},
+ @{Task='dialogs5107';File=$null;Summary='DIALOG TOTAL'},
+ @{Task='wheel5112';File='blank.pdf';Folder='qa-malformed-palette';Summary='WHEEL TOTAL';MalformedPalette=$true}
 )
-$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=17;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6}
+$expected=@{selectionux5111=23;modeintent5111=16;batchopen5111=21;tabsource5113=8;renderasync5113=18;grouptranslation5113=15;clipboardgeometry5113=18;textzoom5113=64;arrows5110=24;focus5109=11;wheel5112=18;shellclean5112=17;rendertail5112=24;zoomannotations5112=118;zoomanchor5112=54;adjacentanchor5113=6;fileticket5112=19;versionprune5112=10;languageack5112=16;updaterlease5112=11;richoverride5112=26;printcancel5112=16}
 $results=@()
 foreach($case in $cases){
  $name=$case.Task; $folder=if($case.Folder){$case.Folder}else{"qa-$name"}; $q=Join-Path $root $folder
  New-Item -ItemType Directory -Path $q | Out-Null
  Set-Content -LiteralPath (Join-Path $q 'step32') -Value $name -Encoding ascii
  if($case.Script){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $case.Script) -Destination $q}
+ if($case.MalformedPalette){Set-Content -LiteralPath (Join-Path $q 'zoom-preload.js') -Encoding utf8 -Value "try{localStorage.federPens='{'}catch{}"}
  if($case.PerfScript){Copy-Item -LiteralPath (Join-Path $repo "tests/performance/$($case.PerfScript)") -Destination $q}
  $arg=$null
  if($case.File){$arg=Join-Path $q $case.File;Copy-Item -LiteralPath (Join-Path $fixtures $case.File) -Destination $arg}
