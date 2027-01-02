@@ -30,6 +30,25 @@ function versions(s,file){let original=s,fixed=s;for(const p of manifest.filter(
   if(s.includes(insertion)){assert.equal(s.split(insertion).length-1,1);original=original.replace(insertion,'');continue}
   if(!s.includes(p.old)){const start=fixed.indexOf('class StampEditor extends AnnotationEditor {'),at=fixed.indexOf('  remove() {',start);assert.ok(start>=0&&at>start);fixed=fixed.slice(0,at)+insertion+fixed.slice(at);continue}
  }
+ // Later internal CropBox geometry marker is orthogonal to Stamp predecode.
+ // Reconstruct only the earlier Stamp behavior, retaining that Symbol in
+ // both models rather than silently dropping the new coordinate correction.
+ if(file==='web/feder.js'&&p.new.includes('if(d.annotationType===13)d.federBatch=true')){
+  const cropFile=path.join(root,'crop-origin-editor-rect-5112.json')
+  if(fs.existsSync(cropFile)){
+   const crop=JSON.parse(fs.readFileSync(cropFile,'utf8')).find(c=>c.file===file)
+   const combined=p.new.replace(crop.old,crop.new)
+   assert.notEqual(combined,p.new)
+   if(s.includes(combined)){
+    assert.equal(s.split(combined).length-1,1)
+    const marker=crop.new.slice('   if(d.annotationType===13)d.federBatch=true\n'.length,-'   const ed=await layer.deserialize(d)'.length)
+    assert.ok(marker.includes('Symbol.for("feder.batchPageOrigin")'))
+    const originalWithMarker=p.old.replace('   const ed=await layer.deserialize(d)',marker+'   const ed=await layer.deserialize(d)')
+    assert.notEqual(originalWithMarker,p.old)
+    original=original.replace(combined,originalWithMarker);continue
+   }
+  }
+ }
  const was=s.split(p.old).length-1,now=s.split(p.new).length-1;assert.ok(now===1&&(was===0||p.new.includes(p.old)&&was===1)||now===0&&was===1,'one exact old/new anchor');if(now)original=original.replace(p.new,p.old);else fixed=fixed.replace(p.old,p.new)
  }return [original,fixed]}
 const [beforePdf,afterPdf]=versions(packed,'build/pdf.mjs'),[beforeWeb,afterWeb]=versions(main,'web/feder.js')

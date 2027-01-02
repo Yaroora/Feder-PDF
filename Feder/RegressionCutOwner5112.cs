@@ -62,8 +62,12 @@ partial class FederWindow{
   await HandleRequest("reset");desk.Open(b);
   await Wait(async()=>current==b&&baseline==hashB&&await Js("PDFViewerApplication.pdfDocument&&PDFViewerApplication.pdfViewer.getPageView(0)?.renderingState===3&&!federBusy()"),"actual tagged B replacement loaded in same native WebView");
   Check(await BrowserHash()==hashB,"actual B browser bytes exact before old undo attempt");
-  await Run("window.qaCutB=PDFViewerApplication.pdfDocument;document.getElementById('undo').click()");await KeyUndo();await Task.Delay(150);
-  Check(await Js("PDFViewerApplication.pdfDocument===qaCutB&&!federBusy()&&!federDirty(false)")&&await BrowserHash()==hashB,"old A crop undo/shortcut cannot reopen A bytes in actual B");
+  await Run("window.qaCutB=PDFViewerApplication.pdfDocument;window.qaCutState=()=>{const u=PDFViewerApplication.pdfViewer._layerProperties.annotationEditorUIManager;return {same:PDFViewerApplication.pdfDocument===qaCutB,busy:federBusy(),dirty:federDirty(false),canUndo:u?.federCan(false),canRedo:u?.federCan(true)}}");
+  File.AppendAllText("qa32.log","CUT OWNER B BEFORE "+await Run("qaCutState()")+" hash="+hashB+"\n");
+  await Run("document.getElementById('undo').click()");await KeyUndo();await Task.Delay(150);
+  string bAfter=await BrowserHash();
+  File.AppendAllText("qa32.log","CUT OWNER B AFTER "+await Run("qaCutState()")+" hash="+bAfter+" expected="+hashB+"\n");
+  Check(await Js("(()=>{const s=qaCutState();return s.same&&!s.busy&&!s.dirty&&s.canUndo===false&&s.canRedo===false})()")&&bAfter==hashB,"old A crop undo/shortcut cannot reopen A bytes in actual B or mark unchanged B dirty");
   await Run("window.federModified();void window.federSave()");
   await Wait(async()=>!writing&&await Js("!federBusy()&&!federDirty(false)")&&Hash(b)==hashB&&Hash(a)==hashA,"legitimate B original save exact, unrelated A unchanged");
   // Hold real B crop serialization after its source bytes are obtained, then

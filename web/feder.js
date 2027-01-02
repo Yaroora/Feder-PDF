@@ -1407,6 +1407,9 @@ async function replaceMany(before,data,index,f,tx,ty){
    // Batch Stamp deserialization must finish decoding before attaching any
    // member of the compound operation.
    if(d.annotationType===13)d.federBatch=true
+   // A synthesized batch carries absolute PDF coordinates; never expose this
+   // internal marker through JSON clipboard data or persistent annotations.
+   d[Symbol.for("feder.batchPageOrigin")]=true
    const ed=await layer.deserialize(d)
    if(ed){ed.isClone=true;ed.federBatch=true;added.push(ed)}
    if(doc!==app.pdfDocument||manager!==ui())return

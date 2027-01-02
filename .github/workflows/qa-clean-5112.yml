@@ -137,6 +137,10 @@ jobs:
           if($LASTEXITCODE){throw 'eager structural source regression failed'}
           node tests/performance/cold-page-clone.test.cjs site.zip site.zip --reverse-cold-clone
           if($LASTEXITCODE){throw 'cold page clone source regression failed'}
+          node tests/cleanup/history-noop.test.mjs baseline-pdf.mjs build/pdf.mjs
+          if($LASTEXITCODE){throw 'history no-op source regression failed'}
+          node tests/cleanup/crop-origin-editor-rect.test.mjs
+          if($LASTEXITCODE){throw 'crop origin source regression failed'}
           node tests/performance/input/run.mjs
           if($LASTEXITCODE){throw 'wheel input failed'}
           node tests/performance/zoom-lazy-viewport.test.cjs baseline-site.zip site.zip
