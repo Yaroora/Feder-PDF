@@ -28,7 +28,7 @@ Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination 
 Copy-Item -LiteralPath (Join-Path $fixtures 'two-blank-pages.pdf') -Destination (Join-Path $fixtures 'blank.pdf')
 $cases=@(
  @{Task='textshape5111';File='text-over-shapes-5111.pdf';Summary='TEXTSHAPE TOTAL'},
- @{Task='toolthrough5111';File='tool-through-5111.pdf';Summary='TOOLS TOTAL'},
+ @{Task='toolthrough5111';File='tool-through-control-5111.pdf';Summary='TOOLS TOTAL'},
  @{Task='selectionux5111';File='selection-ux-5111.pdf';Summary='SELUX TOTAL'},
  @{Task='modeintent5111';File='mode-fixture-5111.pdf';Summary='MODE INTENT TOTAL';Folder='qa-mode-integrated';Script='mode-intent-native.js'},
  @{Task='access5111';File='access-5111.pdf';Summary='ACCESS TOTAL'},
