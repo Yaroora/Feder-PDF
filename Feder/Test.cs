@@ -134,6 +134,7 @@ else if(line=="ctrlS"){foreach(var type in new[]{"rawKeyDown","keyUp"})await c.C
    }else if(task=="textzoom5113"){await TestTextZoomPreserve5113();
    }else if(task=="renderasync5113"){await TestRenderAsync5113();
    }else if(task=="adjacentanchor5113"){await TestAdjacentAnchor5113();
+   }else if(task=="searchpriority5112"){await TestSearchPriority5112();
    }else if(task=="zoomanchor5112"){await TestZoomAnchor5112();
    }else if(task=="zoomdraft5112"){await TestZoomDraft5112();
    }else if(task=="zoomannotations5112"){await TestZoomAnnotations5112();

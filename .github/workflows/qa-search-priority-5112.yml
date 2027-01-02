@@ -1,0 +1,72 @@
+name: Feder search priority native A-B
+on:
+  push:
+    branches: [qa/feder-search-priority-5112]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  search-priority:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: candidate}
+      - uses: actions/checkout@v4
+        with: {ref: f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2, path: baseline}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '8.0.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: Verify exact matched transport baseline and search-only delta
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          if((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6'){throw 'Candidate must retain released source archive'}
+          python tests/performance/transport-exact-archive.py ../baseline/site.zip transport-baseline.zip
+          if($LASTEXITCODE){throw 'Transport baseline generation failed'}
+          python tests/performance/transport-exact-archive.py ../baseline/site.zip transport-baseline.zip --verify
+          if($LASTEXITCODE){throw 'Transport baseline validation failed'}
+          python tests/performance/search-exact-archive.py transport-baseline.zip exact-search-candidate.zip
+          if($LASTEXITCODE){throw 'Search-only generation failed'}
+          python tests/performance/search-exact-archive.py transport-baseline.zip exact-search-candidate.zip --verify
+          if($LASTEXITCODE){throw 'Search-only validation failed'}
+          node tests/performance/search-3-priority.test.cjs transport-baseline.zip exact-search-candidate.zip
+          if($LASTEXITCODE){throw 'Search isolated controller tests failed'}
+          node tests/performance/search-3-real-worker.test.mjs transport-baseline.zip exact-search-candidate.zip --transport-fixed-baseline
+          if($LASTEXITCODE){throw 'Search actual bundled worker tests failed'}
+          python pack.py
+          if($LASTEXITCODE){throw 'Production pack hook failed'}
+          python -c "import zipfile; a=zipfile.ZipFile('site.zip');b=zipfile.ZipFile('exact-search-candidate.zip');assert all(a.read(n)==b.read(n) for n in ('build/pdf.mjs','web/viewer.mjs'))"
+          if($LASTEXITCODE){throw 'Transport/search packed modules mismatch'}
+          Copy-Item exact-search-candidate.zip site.zip -Force
+      - name: Build transport-corrected baseline with identical TEST dispatcher
+        working-directory: baseline
+        shell: pwsh
+        run: |
+          if((git rev-parse HEAD) -ne 'f5fd569cdaf4f3d9a14aeaf93327d7dc270c9da2'){throw 'Baseline mismatch'}
+          if((Get-FileHash site.zip).Hash.ToLowerInvariant() -ne 'c9e72db117976531ca0254a275bcb65d1565871fb5d3feec31d75a1760fe5ab6'){throw 'Baseline archive mismatch'}
+          Copy-Item ../candidate/transport-baseline.zip site.zip -Force
+          Copy-Item ../candidate/Feder/RegressionSearchPriority5112.cs Feder/
+          Copy-Item ../candidate/Feder/Test.cs Feder/Test.cs -Force
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Baseline TEST build failed'}
+      - name: Build search-priority candidate
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          dotnet publish Feder/Feder.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=TEST -p:PublishSingleFile=false -o dist-test
+          if($LASTEXITCODE){throw 'Candidate TEST build failed'}
+      - name: Real WebView2 1000-page ABBA current-page search plus actual highlights and wrap
+        shell: pwsh
+        working-directory: candidate
+        run: .\tests\performance\run-search-ab.ps1 -BaselineExecutable ..\baseline\dist-test\Feder.exe -CandidateExecutable .\dist-test\Feder.exe -RunRoot .\qa-search-native
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: search-priority-native
+          path: |
+            candidate/qa-search-native/**/search-priority-results.json
+            candidate/qa-search-native/**/qa32.log
+            candidate/qa-search-native/summary.json
+          if-no-files-found: warn
